@@ -3,6 +3,9 @@ echo "\
 [server]\n\
 headless = true\n\
 port = $PORT\n\
-enableCORS = false\n\
+maxUploadSize = 50\n\
 \n\
-" >> ~/.streamlit/config.toml
+[client]\n\
+showErrorDetails = false\n\
+\n\
+" > ~/.streamlit/config.toml

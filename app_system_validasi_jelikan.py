@@ -1,10 +1,10 @@
 # ############################################################
-# MULAI PROGRAM : Sistem Validasi Data Jelikan (MDPI)
+# SISTEM VALIDASI DATA JELIKAN - MDPI
 # ############################################################
-# STRUKTUR PROGRAM
-#   BAGIAN 0 : Persiapan umum (import & fungsi bantu bersama)
+# Isi program:
+#   BAGIAN 0 : Import library dan fungsi umum
 #
-#   SISTEM 1 : DATA SAMPLING (JELIKAN) - dipisah per sheet
+#   SISTEM 1 : DATA SAMPLING (JELIKAN)
 #       1.1  Sheet 1-Trip Info
 #       1.2  Sheet 2-Umpan Info
 #       1.3  Sheet 3-Bycatch Info
@@ -14,35 +14,35 @@
 #       1.7  Sheet 7-LargeFish
 #       1.8  Sheet 8-ETP
 #       1.9  Sheet 9-Unloading
-#       1.10 Daftar sheet & jalankan validasi sampling
+#       1.10 Daftar sheet dan proses validasi
 #
 #   SISTEM 2 : DATA LOGBOOK
 #       2.1  Pengaturan
-#       2.2  Validasi per sheet
-#       2.3  Jalankan validasi seluruh sheet logbook
+#       2.2  Aturan per sheet
+#       2.3  Proses validasi
 #
 #   BAGIAN 3 : Tampilan aplikasi
-#       3.1  Proses file (disimpan di cache agar tidak diproses ulang)
-#       3.2  Header & footer
-#       3.3  Tampilan hasil Data Sampling (ringkasan, rekap masalah, detail sheet, download)
-#       3.4  Tampilan hasil Data Logbook (di-hold, masih tampilan lama)
-#       3.5  Alur utama aplikasi
+#       3.1  Baca file dan cache
+#       3.2  Header dan footer
+#       3.3  Hasil Data Sampling
+#       3.4  Hasil Data Logbook
+#       3.5  Jalankan aplikasi
 #
-# SUSUNAN SETIAP SHEET (Data Sampling)
-#   a. Pengaturan & referensi  : batas, tabel acuan khusus sheet tersebut
-#   b. Kolom boleh kosong      : kolom yang tidak dicek kosongnya
-#   c. Persiapan (opsional)    : data yang dihitung sekali per file
-#   d. Validasi per baris      : aturan khusus sheet
-#   e. Konfigurasi sheet       : SHEET_xxx = {...} yang menyatukan a-d
+# Isi setiap sheet di Sistem 1:
+#   a. Pengaturan dan tabel acuan
+#   b. Kolom yang boleh kosong
+#   c. Hitungan awal (kalau ada)
+#   d. Aturan validasi, urut sesuai kolom di sheet
+#   e. Daftar pengaturan sheet (SHEET_xxx)
 #
-# Cara menambah aturan baru:
-#   - Data Sampling : tulis aturan di fungsi validasi sheet yang bersangkutan (bagian d)
-#   - Sheet baru    : buat bagian sheet baru, lalu daftarkan di DAFTAR_SHEET_SAMPLING (1.10)
-#   - Data Logbook  : tambahkan fungsi di 2.2, lalu daftarkan di VALIDATOR_LOGBOOK
+# Menambah aturan:
+#   - Data Sampling : tulis di fungsi validasi sheet tersebut (bagian d)
+#   - Sheet baru    : buat bagian baru, lalu daftarkan di DAFTAR_SHEET_SAMPLING (1.10)
+#   - Data Logbook  : tulis di bagian 2.2, lalu daftarkan di VALIDATOR_LOGBOOK
 # ############################################################
 
 # ############################################################
-# BAGIAN 0 : PERSIAPAN UMUM
+# BAGIAN 0 : IMPORT LIBRARY DAN FUNGSI UMUM
 # ############################################################
 import streamlit as st
 import pandas as pd
@@ -54,12 +54,12 @@ from io import BytesIO
 
 
 def _num(x):
-    """Ubah nilai menjadi angka; NaN jika bukan angka."""
+    """Ubah ke angka. Kalau bukan angka hasilnya NaN."""
     return pd.to_numeric(x, errors="coerce")
 
 
 def _bulat(x):
-    """int(x) yang aman: None jika x bukan angka terhingga (mis. 'inf'), agar app tidak crash."""
+    """Ubah ke bilangan bulat. Kalau tidak bisa hasilnya None."""
     try:
         return int(x) if math.isfinite(x) else None
     except (TypeError, ValueError, OverflowError):
@@ -67,13 +67,13 @@ def _bulat(x):
 
 
 def _teks_kosong(nilai):
-    """True jika nilai kosong, spasi saja, atau bertuliskan 'nan'."""
+    """Cek sel kosong (termasuk spasi saja atau tulisan 'nan')."""
     teks = str(nilai).strip()
     return pd.isna(nilai) or teks == "" or teks.lower() == "nan"
 
 
 def cek_kolom_kosong(row, kolom_list, kolom_dilewati=()):
-    """Daftar error 'data <kolom> kosong' untuk kolom yang tidak dikecualikan."""
+    """Cek kolom kosong, kecuali kolom yang boleh kosong."""
     error = []
     for kolom in kolom_list:
         if kolom in kolom_dilewati:
@@ -84,7 +84,7 @@ def cek_kolom_kosong(row, kolom_list, kolom_dilewati=()):
 
 
 def susun_catatan(error):
-    """Alasan di depan, '(data perlu dicek)' di belakang."""
+    """Gabungkan semua masalah jadi satu catatan."""
     if len(error) == 0:
         return "Data Valid"
     return "; ".join(error) + " (data perlu dicek)"
@@ -95,24 +95,217 @@ def susun_catatan(error):
 # SISTEM 1 : DATA SAMPLING (JELIKAN)
 # ############################################################
 # ############################################################
-# Setiap fungsi validasi menerima (row, konteks) dan mengembalikan daftar error.
-# konteks = data bersama yang dihitung sekali per file (mis. acuan ES & BBM).
+# Setiap fungsi validasi menerima satu baris data (row) dan konteks,
+# lalu mengembalikan daftar masalah. Konteks berisi hitungan awal per file.
 
 
 # ============================================================
 # 1.1 SHEET : 1-Trip Info
 # ============================================================
-# Data trip: enumerator, durasi, ES & BBM, kapal, rumpon, kedalaman, palka.
+# Kolom yang dicek:
+#   enumerator1, enumerator2 ..................... salah satu harus diisi
+#   grid1_fishing_groud, grid2_fishing_groud ..... grid tersedia dan tidak jauh dari area tangkapan
+#   satuan_trip, lama_jam, lama_hari ............. lama trip sesuai satuan J / H
+#   penggunaan_bbm, penggunaan_es ................ batas wajar (sementara dimatikan)
+#   kapasitas_kapal, panjang_kapal, kapasitas_mesin  tidak boleh 0 atau kosong
+#   k_alattangkap ................................ harus HL
+#   rumpon, teknik_pencarian_lokasi_tuna, jumlah rumpon  harus konsisten
+#   jumlah_hari_memancing ........................ tidak melebihi lama_hari
+#   kedalaman min, kedalaman max ................. diisi, min tidak lebih dari max, 0 - 300
+#   jumlah palka, kapasitas palka ................ boleh 0 tapi tidak boleh kosong
+#   kolom lain ................................... wajib diisi, kecuali yang ada di bagian b
 
-# --- a. Pengaturan & referensi : ES & BBM ---
-# Batas wajar dihitung otomatis dari data yang diupload (median & kuartil
-# seluruh trip), dibandingkan per kelompok durasi trip dan kelas mesin.
-BATAS_K = 2.5            # makin besar = makin longgar (pengali IQR di luar Q1/Q3)
-BATAS_FLOOR = 0.2        # batas bawah minimal = 20% dari nilai tengah
-MIN_IQR_RASIO = 0.3      # IQR minimal = 30% nilai tengah (jika data terlalu seragam)
-MIN_SAMPEL_SEGMEN = 30   # minimal jumlah trip agar sebuah kelompok dipakai sebagai acuan
+# --- a1. Grid lokasi tangkapan (grid1_fishing_groud & grid2_fishing_groud) ---
+# Kode grid = huruf grid1 + angka grid2, contoh P + 37 = P37.
+# Area tangkapan dibuat per kabupaten dari data historis valiadasi_grid.dbf2 (2012-2025).
+# Grid utama tiap site ditambah semua grid historis yang bersambung dengannya
+# (kiri, kanan, atas, bawah) menjadi area kabupaten. Grid yang terpisah jauh tidak dimasukkan.
+# Grid boleh keluar 1 kotak dari area. Kalau 2 kotak atau lebih, ditandai anomali lokasi.
+GRID_TOLERANSI = 1
+GRID_DIAGONAL = False   # True kalau kotak serong juga dihitung bersebelahan
+# Site yang belum ada di SITE_Kabupaten:
+# False = dilewati, True = diberi catatan "site belum terdaftar di referensi grid".
+GRID_CATAT_SITE_TIDAK_TERDAFTAR = False
 
-# Cadangan (Q1, median, Q3) per hari trip jika data yang diupload terlalu sedikit
+# Kabupaten tiap landing site (dari sheet LS, hanya site yang ada data historisnya)
+SITE_Kabupaten = {
+    "NTB - Labuhan Lombok Timur": "Lombok Timur",
+    "NTB - Sumbawa Besar": "Sumbawa",
+    "NTT - Bebeng Kab. Sikka": "Sikka",
+    "NTT - Wuring Kab. Sikka": "Sikka",
+    "NTT - Nangahale Kab. Sikka": "Sikka",
+    "Sulsel - Lapecce Kab. Bone": "Bone",
+    "Sulsel - Lonrae Kab. Bone": "Bone",
+    "Sulsel - Cumpae Kab. Bone": "Bone",
+    "Sulsel - Tippulue Kab. Bone": "Bone",
+    "Maluku - Air Buaya Kab. Buru": "Buru",
+    "Maluku - Waipure Kab. Buru": "Buru",
+    "Maluku - Wailihang Kab. Buru": "Buru",
+    "Maluku - Wamlana Kab. Buru": "Buru",
+    "Maluku - Asilulu Kab. Maluku Tengah": "Maluku Tengah",
+    "NTT - PPI. Oeba Kota Kupang": "Kupang",
+    "Maluku - Bara Kab. Buru": "Buru",
+    "Maluku - Namsina Kab. Buru": "Buru",
+    "Maluku - Waprea Kab. Buru": "Buru",
+    "Maluku - Aira Kab. Malteng": "Maluku Tengah",
+    "Maluku - Sakanusa Kab. Malteng": "Maluku Tengah",
+    "Maluku - Supullesy Kab. Malteng": "Maluku Tengah",
+    "Maluku - Yaholu Kab. Malteng": "Maluku Tengah",
+    "Maluku - Fatmite Kab. Bursel": "Buru Selatan",
+    "Maluku - Nalbesi Kab. Bursel": "Buru Selatan",
+    "Maluku - Pasir Putih Kab. Bursel": "Buru Selatan",
+    "Maluku - Haruo Kab. Malteng": "Maluku Tengah",
+    "Maluku -  Banda Neira Kab.Maluku Tengah": "Maluku Tengah",
+    "Maluku - Yainuelo Kab. Malteng": "Maluku Tengah",
+    "Maluku - Parigi Kab. Malteng": "Maluku Tengah",
+    "Maluku - Hatawano Kab. Buru": "Buru",
+    "Maluku - Sesar Kab. Seram Bagian Timur": "Seram Bagian Timur",
+    "Maluku Utara - Madapolo Barat Kab. Halmahera Selatan": "Halmahera Selatan",
+    "Maluku Utara - Waringin Kab. Halmahera Selatan": "Halmahera Selatan",
+    "Sulut-Kota Manado": "Manado",
+    "Maluku - Waplau Kab. Buru": "Buru",
+    "Maluku - Liang Kab.Maluku Tengah": "Maluku Tengah",
+    "Maluku Utara - Kampung Makasar Timur Kota Ternate": "Kota Ternate",
+    "Maluku Utara – Daeo Majiko Kab. Pulau Morotai": "Pulau Morotai",
+    "Maluku Utara – Kupal Kab. Halmahera Selatan": "Halmahera Selatan",
+    "Maluku Utara – Bajo Kab. Kepulauan Sula": "Kepulauan Sula",
+    "NTB-  Karumbu Kab. Bima": "Bima",
+    "Maluku - Tehoru Kab. Malteng": "Maluku Tengah",
+    "Sulut-Minaesa Kab. Minahasa Utara": "Minahasa Utara",
+    "Maluku Utara - Madapolo Kab. Halmahera Selatan": "Halmahera Selatan",
+    "NTB - Kore Kab. Bima": "Bima",
+    "Gorontalo - Tanjung Keramat Kota Gorontalo": "Kota Gorontalo",
+    "Maluku – Tanjung Karang Kab. Buru": "Buru",
+    "Maluku - Ampera Kab. Malteng": "Maluku Tengah",
+    "Maluku Utara - Madapolo Timur Kab. Halmahera Selatan": "Halmahera Selatan",
+    "Sulut-Malebur Kab. Kepulauan Sangihe": "Kepulauan Sangihe",
+    "Maluku - Missa Kab. Maluku Tengah": "Maluku Tengah",
+    "Maluku Utara – Sangowo Kab. Pulau Morotai": "Pulau Morotai",
+    "Maluku Utara - Jikotamo Kab. Halmahera Selatan": "Halmahera Selatan",
+    "Maluku Utara - Jambula Kota Ternate": "Kota Ternate",
+    "Maluku Utara – Tongute-Ternate Kab. Halmahera Barat": "Halmahera Barat",
+    "Sulsel - Tanah Jaya Kab. Bulukumba": "Bulukumba",
+    "NTB - Sukadana - Kab. Lombok Utara": "Lombok Utara",
+    "NTT - Kabir Kab. Alor": "Alor",
+    "Sulut - Ilomata Kab. Bolaang Mongondow Selatan": "Bolaang Mongondow Selatan",
+}
+
+# Area tangkapan tiap kabupaten
+GRID_Kabupaten_Ref = {
+    # --- Kabupaten dengan data historis ---
+    "Lombok Timur": [  # 4.898 trip, 1 site
+        "S24", "S25", "S26", "S27", "T23", "T24", "T25", "T26", "T27", "T28", "U23", "U24",
+        "U25", "U26", "U27", "U29", "V23", "V24", "V25", "V26", "V27", "V28", "V29", "W23",
+        "W24", "W25", "W26", "W27", "W28", "W29", "X24", "X25", "X26", "X27", "X28", "X29",
+        "Y24", "Y26", "Y27", "Y28", "Y29",
+    ],
+    "Sumbawa": ["T25", "T26", "U25", "U26"],  # 117 trip, 1 site
+    "Kupang": [  # 2.092 trip, 1 site
+        "S32", "S33", "S34", "S35", "T28", "T29", "T31", "T32", "T33", "T34", "T35", "T36",
+        "U24", "U29", "U30", "U31", "U32", "U33", "U34", "U35", "U36", "U37", "V24", "V27",
+        "V28", "V29", "V30", "V31", "V32", "V33", "V34", "V35", "V36", "V37", "W24", "W25",
+        "W26", "W27", "W28", "W29", "W30", "W31", "W32", "W33", "W34", "W35", "W36", "W37",
+        "W38", "X26", "X27", "X28", "X29", "X30", "X31", "X32", "X33", "X35", "Y28", "Y29",
+        "Y30", "Z28", "Z29", "Z30",
+    ],
+    "Sikka": ["T29", "T30", "U29", "U30"],  # 838 trip, 3 site
+    "Bone": [  # 1.219 trip, 4 site
+        "P28", "Q28", "Q29", "R28", "R29", "S28", "S29", "S30", "S31", "T29", "T30", "T31",
+    ],
+    "Buru": ["N34", "O32", "O33", "O34", "O35", "P33", "P34", "Q33"],  # 11.992 trip, 10 site
+    "Maluku Tengah": [  # 12.462 trip, 13 site
+        "O34", "O35", "O36", "O37", "O38", "P34", "P35", "P36", "P37", "P38", "Q36", "Q37",
+        "Q38", "Q39", "R37", "R38",
+    ],
+    "Minahasa Utara": ["J32", "J33", "K32", "K33"],  # 487 trip, 1 site
+    "Buru Selatan": ["O32", "O33", "O34", "P33", "P34", "Q33", "Q34"],  # 2.861 trip, 3 site
+    "Seram Bagian Timur": ["O37", "O38"],  # 176 trip, 1 site
+    "Halmahera Selatan": ["L34", "L35", "M35", "M36", "N35", "N36", "N37"],  # 3.716 trip, 6 site
+    "Manado": ["I31", "I32", "J31", "J32", "J33", "J34", "K32", "K34"],  # 368 trip, 1 site
+    "Kota Ternate": ["K34", "K35", "L34", "L35", "L36", "M35"],  # 2.037 trip, 2 site
+    "Pulau Morotai": ["J35", "J36", "K36", "L36"],  # 2.972 trip, 2 site
+    "Kepulauan Sula": ["N33", "N34", "N35", "O33", "O34"],  # 1.811 trip, 1 site
+    "Bima": ["T26", "U25", "U26", "V25", "V26"],  # 445 trip, 2 site
+    "Kota Gorontalo": ["L30", "L31", "L32", "M30", "M31", "M32", "M33"],  # 522 trip, 1 site
+    "Kepulauan Sangihe": ["I33"],  # 411 trip, 1 site
+    "Halmahera Barat": ["K35"],  # 103 trip, 1 site
+    "Bulukumba": ["Q28", "R28", "R29", "S28", "S29", "T29"],  # 81 trip, 1 site
+    "Lombok Utara": ["T24"],  # 62 trip, 1 site
+    "Alor": ["T31", "T32", "T33"],  # 222 trip, 1 site
+    "Bolaang Mongondow Selatan": ["L32"],  # 7 trip, 1 site
+}
+
+
+def _kunci_site(nama):
+    """Samakan penulisan nama site (tanda hubung, spasi, huruf besar kecil)."""
+    teks = str(nama).replace("ΓÇô", "-").replace("\u2013", "-").replace("\u2014", "-")
+    teks = re.sub(r"\s*-\s*", " - ", teks)
+    teks = re.sub(r"\s*\.\s*", ". ", teks)
+    return re.sub(r"\s+", " ", teks).strip().lower()
+
+
+# Posisi grid dari shapefile GRID_LOKASI_TANGKAPAN_JELIKAN_AR.dbf
+# (kolom Alfabet - Lat dan Angka - Long)
+GRID_SHP_LINTANG = {  # huruf : lintang tengah grid
+    "C": 9.5, "D": 8.5, "E": 7.5, "F": 6.5, "G": 5.5, "H": 4.5, "I": 3.5, "J": 2.5,
+    "K": 1.5, "L": 0.5, "M": -0.5, "N": -1.5, "O": -2.5, "P": -3.5, "Q": -4.5, "R": -5.5,
+    "S": -6.5, "T": -7.5, "U": -8.5, "V": -9.5, "W": -10.5, "X": -11.5, "Y": -12.5, "Z": -13.5,
+}
+GRID_SHP_BUJUR = {  # angka : bujur tengah grid
+    0: 92.5, 1: 93.5, 2: 94.5, 3: 95.5, 4: 96.5, 5: 97.5, 6: 98.5, 7: 99.5, 8: 100.5, 9: 101.5,
+    10: 102.5, 11: 103.5, 12: 104.5, 13: 105.5, 14: 106.5, 15: 107.5, 16: 108.5, 17: 109.5,
+    18: 110.5, 19: 111.5, 20: 112.5, 21: 113.5, 22: 114.5, 23: 115.5, 24: 116.5, 25: 117.5,
+    26: 118.5, 27: 119.5, 28: 120.5, 29: 121.5, 30: 122.5, 31: 123.5, 32: 124.5, 33: 125.5,
+    34: 126.5, 35: 127.5, 36: 128.5, 37: 129.5, 38: 130.5, 39: 131.5, 40: 132.5, 41: 133.5,
+    42: 134.5, 43: 135.5, 44: 136.5, 45: 137.5, 46: 138.5, 47: 139.5, 48: 140.5,
+}
+_HURUF_DARI_LINTANG = {lat: h for h, lat in GRID_SHP_LINTANG.items()}
+_ANGKA_DARI_BUJUR = {lon: a for a, lon in GRID_SHP_BUJUR.items()}
+
+
+def grid_ada_di_shapefile(grid):
+    """Cek apakah kode grid ada di shapefile."""
+    return grid[:1] in GRID_SHP_LINTANG and grid[1:].isdigit() and int(grid[1:]) in GRID_SHP_BUJUR
+
+
+def _grid_tetangga(grid, toleransi, diagonal):
+    """Daftar grid di sekitar sebuah grid (kiri, kanan, atas, bawah)."""
+    if not grid_ada_di_shapefile(grid):
+        return {grid}
+    lat, lon = GRID_SHP_LINTANG[grid[0]], GRID_SHP_BUJUR[int(grid[1:])]
+    hasil = set()
+    for d_lat in range(-toleransi, toleransi + 1):
+        for d_lon in range(-toleransi, toleransi + 1):
+            if not diagonal and abs(d_lat) + abs(d_lon) > toleransi:
+                continue
+            huruf = _HURUF_DARI_LINTANG.get(lat + d_lat)
+            angka = _ANGKA_DARI_BUJUR.get(lon + d_lon)
+            if huruf is not None and angka is not None:
+                hasil.add(f"{huruf}{angka}")
+    return hasil
+
+
+# Area yang dibolehkan per kabupaten (dihitung sekali)
+GRID_DIIZINKAN = {
+    kab: set().union(*(_grid_tetangga(g, GRID_TOLERANSI, GRID_DIAGONAL) for g in grid))
+    for kab, grid in GRID_Kabupaten_Ref.items()
+    if grid   # kabupaten dengan daftar grid kosong dilewati
+}
+KABUPATEN_SITE = {_kunci_site(site): kab for site, kab in SITE_Kabupaten.items()}
+
+
+# --- a2. Penggunaan BBM dan ES (penggunaan_bbm & penggunaan_es) ---
+# Batas wajar diambil dari data yang diupload (median dan kuartil),
+# dikelompokkan menurut lama trip dan ukuran mesin.
+BATAS_K = 2.5            # makin besar makin longgar
+BATAS_FLOOR = 0.2        # batas bawah paling kecil 20% dari nilai tengah
+MIN_IQR_RASIO = 0.3      # rentang kuartil paling kecil 30% dari nilai tengah
+MIN_SAMPEL_SEGMEN = 30   # jumlah trip minimal agar kelompok dipakai sebagai acuan
+
+# Validasi BBM dan ES: True = dijalankan, False = dilewati
+VALIDASI_ES_BBM_AKTIF = False
+
+# Acuan cadangan per hari (Q1, median, Q3) kalau data yang diupload sedikit
 DEFAULT_REF = {
     "penggunaan_bbm": (20.0, 25.0, 30.0),
     "penggunaan_es": (15.0, 18.0, 20.0),
@@ -130,9 +323,9 @@ KOLOM_DILEWATI_TRIP_INFO = [
 ]
 
 
-# --- c. Persiapan : acuan ES & BBM dihitung dari seluruh trip di file ---
+# --- c. Hitungan awal : acuan BBM dan ES dari seluruh trip di file ---
 def info_trip(row):
-    """Durasi trip (jam), jumlah hari trip, kelas durasi, dan kelas mesin."""
+    """Lama trip (jam), jumlah hari, kelompok lama trip, dan kelompok mesin."""
     lama_jam = _num(row.get("lama_jam"))
     lama_hari = _num(row.get("lama_hari"))
     lj = 0 if pd.isna(lama_jam) else lama_jam
@@ -156,7 +349,7 @@ def info_trip(row):
 
 
 def buat_baseline(df_trip):
-    """Hitung (Q1, median, Q3, n) es & bbm dari trip 1 hari, per kelompok."""
+    """Hitung acuan ES dan BBM dari trip 1 hari per kelompok."""
     ref = {"penggunaan_bbm": {}, "penggunaan_es": {}}
     if df_trip is None or len(df_trip) == 0:
         return ref
@@ -188,7 +381,7 @@ def buat_baseline(df_trip):
 
 
 def batas_wajar(ref, var, kelas_durasi, kelas_mesin, hari):
-    """Batas bawah, batas atas, dan nilai tengah (sudah dikali jumlah hari trip)."""
+    """Batas bawah, batas atas, dan nilai tengah sesuai jumlah hari trip."""
     stats = ref.get(var, {})
     for key in [(kelas_durasi, kelas_mesin), (kelas_durasi,), ("all",)]:
         if key in stats:
@@ -203,7 +396,7 @@ def batas_wajar(ref, var, kelas_durasi, kelas_mesin, hari):
 
 
 def validasi_es_bbm(row, ref):
-    """Validasi penggunaan_es dan penggunaan_bbm terhadap durasi trip & mesin."""
+    """Cek penggunaan ES dan BBM terhadap lama trip dan mesin."""
     error = []
     durasi, hari, kelas_durasi, kelas_mesin = info_trip(row)
     pk = _num(row.get("kapasitas_mesin"))
@@ -250,24 +443,54 @@ def validasi_es_bbm(row, ref):
 
 
 def siapkan_trip_info(all_sheets):
-    """Acuan penggunaan_es & penggunaan_bbm (dihitung dari seluruh trip di file)."""
+    """Hitung acuan ES dan BBM sekali per file."""
     return {"ref_es_bbm": buat_baseline(all_sheets.get("1-Trip Info"))}
 
 
-# --- d. Validasi per baris ---
+# --- d. Aturan validasi ---
+# Cek grid lokasi tangkapan
+def validasi_grid(row):
+    """Cek grid tersedia dan masih di area tangkapan kabupaten site."""
+    error = []
+    g1_raw, g2_raw = row.get("grid1_fishing_groud"), row.get("grid2_fishing_groud")
+    if _teks_kosong(g1_raw) or _teks_kosong(g2_raw):
+        return error  # kosong sudah ditangani cek kolom kosong
+
+    g1 = str(g1_raw).strip().upper()
+    g2 = _num(g2_raw)
+    grid = f"{g1}{int(g2)}" if pd.notna(g2) and g2 % 1 == 0 else f"{g1}{str(g2_raw).strip()}"
+    if not grid_ada_di_shapefile(grid):
+        error.append(f"grid {grid} tidak tersedia")
+        return error
+    site = row.get("n_tpi")
+    kab = KABUPATEN_SITE.get(_kunci_site(site))
+    if kab not in GRID_DIIZINKAN:
+        if GRID_CATAT_SITE_TIDAK_TERDAFTAR:
+            error.append(f"site {site} belum terdaftar di referensi grid")
+        return error
+    if grid not in GRID_DIIZINKAN[kab]:
+        error.append(f"grid {grid} di luar area tangkapan Kab. {kab} (anomali lokasi)")
+    return error
+
+
+# Cek per baris, urut sesuai kolom di sheet
 def validasi_trip_info(row, konteks):
     error = []
 
-    # Enumerator
+    # Kolom: enumerator1, enumerator2
     if _teks_kosong(row.get("enumerator1")) and _teks_kosong(row.get("enumerator2")):
         error.append("enumerator 1 kosong")
 
-    # Durasi trip
+    # Kolom: grid1_fishing_groud, grid2_fishing_groud
+    error.extend(validasi_grid(row))
+
+    # Kolom: satuan_trip, lama_jam, lama_hari
     satuan = str(row.get("satuan_trip", "")).strip().upper()
     lama_jam = _num(row.get("lama_jam"))
     lama_hari = _num(row.get("lama_hari"))
     hari_mancing = _num(row.get("jumlah_hari_memancing"))
 
+    # Trip satuan J sampai 24 jam dengan 1 hari memancing dianggap benar
     is_pengecualian_valid = (
         satuan == "J"
         and pd.notna(lama_jam) and lama_jam <= 24
@@ -284,28 +507,25 @@ def validasi_trip_info(row, konteks):
         if pd.isna(lama_hari) or lama_hari == 0:
             error.append("lama_hari tidak boleh 0 atau kosong karena satuan trip H")
 
-    if pd.notna(hari_mancing) and pd.notna(lama_hari):
-        if hari_mancing > lama_hari and not is_pengecualian_valid:
-            error.append("Jumlah Hari Memancing Lebih Lama dari Jumlah Hari Trip")
+    # Kolom: penggunaan_bbm, penggunaan_es
+    if VALIDASI_ES_BBM_AKTIF:
+        es = str(row.get("penggunaan_es", "")).strip()
+        if es == "" or es.lower() == "nan":
+            error.append("Apakah nelayan tidak membawa ES? Jika Ya beri catatan di deskripsi")
+        error.extend(validasi_es_bbm(row, konteks["ref_es_bbm"]))
 
-    # ES & BBM
-    es = str(row.get("penggunaan_es", "")).strip()
-    if es == "" or es.lower() == "nan":
-        error.append("Apakah nelayan tidak membawa ES? Jika Ya beri catatan di deskripsi")
-    error.extend(validasi_es_bbm(row, konteks["ref_es_bbm"]))
-
-    # Kapal & mesin
+    # Kolom: kapasitas_kapal, panjang_kapal, kapasitas_mesin
     for col in ["kapasitas_kapal", "panjang_kapal", "kapasitas_mesin"]:
         val = _num(row.get(col))
         if pd.isna(val) or val == 0:
             error.append(f"{col} tidak boleh 0 dan kosong")
 
-    # Alat tangkap
+    # Kolom: k_alattangkap
     alat = str(row.get("k_alattangkap", "")).strip().upper()
     if alat != "HL":
         error.append("Alat tangkap bukan HL")
 
-    # Rumpon
+    # Kolom: rumpon, teknik_pencarian_lokasi_tuna, jumlah rumpon
     rumpon = str(row.get("rumpon", "")).strip().upper()
     teknik = str(row.get("teknik_pencarian_lokasi_tuna", "")).strip().lower()
     jml_rumpon = _num(row.get("jumlah rumpon"))
@@ -326,7 +546,12 @@ def validasi_trip_info(row, konteks):
         if pd.isna(jml_rumpon) or jml_rumpon == 0:
             error.append("jumlah rumpon tidak sesuai (rumpon X tidak boleh kosong/0)")
 
-    # Kedalaman
+    # Kolom: jumlah_hari_memancing
+    if pd.notna(hari_mancing) and pd.notna(lama_hari):
+        if hari_mancing > lama_hari and not is_pengecualian_valid:
+            error.append("Jumlah Hari Memancing Lebih Lama dari Jumlah Hari Trip")
+
+    # Kolom: kedalaman min, kedalaman max
     k_min = _num(row.get("kedalaman min"))
     k_max = _num(row.get("kedalaman max"))
     if pd.isna(k_min) or pd.isna(k_max):
@@ -337,7 +562,7 @@ def validasi_trip_info(row, konteks):
         if not (0 <= k_min <= 300) or not (0 <= k_max <= 300):
             error.append("nilai kedalaman mencurigakan (di luar 0 - 300)")
 
-    # Palka
+    # Kolom: jumlah palka, kapasitas palka
     for col in ["jumlah palka", "kapasitas palka"]:
         val_str = str(row.get(col, "")).strip()
         if val_str == "" or val_str.lower() == "nan":
@@ -346,7 +571,7 @@ def validasi_trip_info(row, konteks):
     return error
 
 
-# --- e. Konfigurasi sheet ---
+# --- e. Pengaturan sheet ---
 SHEET_TRIP_INFO = {
     "validasi": validasi_trip_info,
     "kolom_dilewati": KOLOM_DILEWATI_TRIP_INFO,
@@ -357,13 +582,16 @@ SHEET_TRIP_INFO = {
 # ============================================================
 # 1.2 SHEET : 2-Umpan Info
 # ============================================================
-# Data umpan: berat umpan (total ril atau estimasi).
+# Kolom yang dicek:
+#   kategori_umpan ............................... menentukan aturan berat dan kolom yang boleh kosong
+#   total_umpan, estimasi_umpan .................. kategori A-E dan G: isi salah satu saja
+#   kolom lain ................................... wajib diisi, kecuali yang ada di bagian b
 
-# --- a. Pengaturan & referensi ---
-KATEGORI_UMPAN_WAJIB_BERAT = ["A", "B", "C", "D", "E", "G"]  # kategori yang wajib isi berat umpan
+# --- a. Pengaturan dan tabel acuan ---
+KATEGORI_UMPAN_WAJIB_BERAT = ["A", "B", "C", "D", "E", "G"]  # kategori yang wajib ada berat umpan
 
 
-# --- b. Kolom boleh kosong (tergantung kategori umpan) ---
+# --- b. Kolom boleh kosong (sesuai kategori umpan) ---
 def kolom_dilewati_umpan(row, kolom_list):
     kategori = str(row.get("kategori_umpan", "")).strip().upper()
     if kategori == "F":
@@ -372,7 +600,7 @@ def kolom_dilewati_umpan(row, kolom_list):
     return ["total_umpan", "estimasi_umpan", "domestic_or_import", "pengadaan_umpan"]
 
 
-# --- d. Validasi per baris ---
+# --- d. Aturan validasi ---
 def validasi_umpan(row, konteks):
     error = []
     kategori_umpan = str(row.get("kategori_umpan", "")).strip().upper()
@@ -391,7 +619,7 @@ def validasi_umpan(row, konteks):
 
 
 
-# --- e. Konfigurasi sheet ---
+# --- e. Pengaturan sheet ---
 SHEET_UMPAN = {
     "validasi": validasi_umpan,
     "kolom_dilewati": kolom_dilewati_umpan,
@@ -401,20 +629,23 @@ SHEET_UMPAN = {
 # ============================================================
 # 1.3 SHEET : 3-Bycatch Info
 # ============================================================
-# Data tangkapan sampingan: berat dan harga per kg.
+# Kolom yang dicek:
+#   berat ........................................ 0,005 - 290 kg
+#   harga_per_kg ................................. Rp500 - Rp200.000
+#   kolom lain ................................... wajib diisi
 
-# --- a. Pengaturan & referensi ---
+# --- a. Pengaturan dan tabel acuan ---
 BYCATCH_BERAT_MIN = 0.005     # kg
 BYCATCH_BERAT_MAX = 290       # kg
 BYCATCH_HARGA_MIN = 500       # Rp/kg
-BYCATCH_HARGA_MAX = 200000    # Rp/kg (harga >= nilai ini dianggap mencurigakan)
+BYCATCH_HARGA_MAX = 200000    # Rp/kg
 
 
 # --- b. Kolom boleh kosong ---
 KOLOM_DILEWATI_BYCATCH = []
 
 
-# --- d. Validasi per baris ---
+# --- d. Aturan validasi ---
 def validasi_bycatch(row, konteks):
     error = []
     b_val = _num(row.get("berat"))
@@ -427,7 +658,7 @@ def validasi_bycatch(row, konteks):
     return error
 
 
-# --- e. Konfigurasi sheet ---
+# --- e. Pengaturan sheet ---
 SHEET_BYCATCH = {
     "validasi": validasi_bycatch,
     "kolom_dilewati": KOLOM_DILEWATI_BYCATCH,
@@ -437,26 +668,24 @@ SHEET_BYCATCH = {
 # ============================================================
 # 1.4 SHEET : 4-RingkasanSmall
 # ============================================================
-# Ringkasan ikan kecil: kode, berat, harga per kg.
+# Belum ada aturan khusus. Semua kolom wajib diisi.
 
-# Saat ini belum ada aturan khusus, jadi sheet ini hanya dicek kolom kosongnya.
-
-# --- a. Pengaturan & referensi ---
-# (tambahkan di sini jika ada)
+# --- a. Pengaturan dan tabel acuan ---
+# (belum ada)
 
 
 # --- b. Kolom boleh kosong ---
 KOLOM_DILEWATI_RINGKASAN_SMALL = []
 
 
-# --- d. Validasi per baris ---
+# --- d. Aturan validasi ---
 def validasi_ringkasan_small(row, konteks):
     error = []
-    # Tulis aturan khusus sheet 4-RingkasanSmall di sini
+    # Aturan sheet 4-RingkasanSmall ditulis di sini
     return error
 
 
-# --- e. Konfigurasi sheet ---
+# --- e. Pengaturan sheet ---
 SHEET_RINGKASAN_SMALL = {
     "validasi": validasi_ringkasan_small,
     "kolom_dilewati": KOLOM_DILEWATI_RINGKASAN_SMALL,
@@ -466,26 +695,24 @@ SHEET_RINGKASAN_SMALL = {
 # ============================================================
 # 1.5 SHEET : 5-SmallFish
 # ============================================================
-# Ikan kecil per keranjang: berat keranjang, panjang, raising faktor.
+# Belum ada aturan khusus. Semua kolom wajib diisi.
 
-# Saat ini belum ada aturan khusus, jadi sheet ini hanya dicek kolom kosongnya.
-
-# --- a. Pengaturan & referensi ---
-# (tambahkan di sini jika ada)
+# --- a. Pengaturan dan tabel acuan ---
+# (belum ada)
 
 
 # --- b. Kolom boleh kosong ---
 KOLOM_DILEWATI_SMALL_FISH = []
 
 
-# --- d. Validasi per baris ---
+# --- d. Aturan validasi ---
 def validasi_small_fish(row, konteks):
     error = []
-    # Tulis aturan khusus sheet 5-SmallFish di sini
+    # Aturan sheet 5-SmallFish ditulis di sini
     return error
 
 
-# --- e. Konfigurasi sheet ---
+# --- e. Pengaturan sheet ---
 SHEET_SMALL_FISH = {
     "validasi": validasi_small_fish,
     "kolom_dilewati": KOLOM_DILEWATI_SMALL_FISH,
@@ -495,26 +722,24 @@ SHEET_SMALL_FISH = {
 # ============================================================
 # 1.6 SHEET : 6-RingkasanLarge
 # ============================================================
-# Ringkasan ikan besar/loin: kode kualitas, total berat, harga per kg.
+# Belum ada aturan khusus. Semua kolom wajib diisi.
 
-# Saat ini belum ada aturan khusus, jadi sheet ini hanya dicek kolom kosongnya.
-
-# --- a. Pengaturan & referensi ---
-# (tambahkan di sini jika ada)
+# --- a. Pengaturan dan tabel acuan ---
+# (belum ada)
 
 
 # --- b. Kolom boleh kosong ---
 KOLOM_DILEWATI_RINGKASAN_LARGE = []
 
 
-# --- d. Validasi per baris ---
+# --- d. Aturan validasi ---
 def validasi_ringkasan_large(row, konteks):
     error = []
-    # Tulis aturan khusus sheet 6-RingkasanLarge di sini
+    # Aturan sheet 6-RingkasanLarge ditulis di sini
     return error
 
 
-# --- e. Konfigurasi sheet ---
+# --- e. Pengaturan sheet ---
 SHEET_RINGKASAN_LARGE = {
     "validasi": validasi_ringkasan_large,
     "kolom_dilewati": KOLOM_DILEWATI_RINGKASAN_LARGE,
@@ -524,10 +749,14 @@ SHEET_RINGKASAN_LARGE = {
 # ============================================================
 # 1.7 SHEET : 7-LargeFish
 # ============================================================
-# Ikan besar: berat-panjang YFT, BET, ALB, serta data loin YFT.
+# Kolom yang dicek:
+#   k_species .................................... YFT, BET, atau ALB
+#   berat, panjang ............................... dicek dengan tabel YFT/BET/ALB_utuh_Ref
+#   loin1_berat, loin1_panjang ................... YFT loin dicek dengan tabel YFT_Loin_Ref
+#   karkas_panjang, karkas_berat ................. BET dan ALB: minimal satu pasangan lengkap
+#   kolom lain ................................... wajib diisi, kecuali yang ada di bagian b
 
-# --- a. Pengaturan & referensi : batas berat berdasarkan panjang ---
-# --- Referensi batas berat berdasarkan panjang: {panjang_cm: (berat_min, berat_max)} ---
+# --- a. Tabel acuan berat menurut panjang {panjang_cm: (berat_min, berat_max)} ---
 YFT_Loin_Ref = {
     45: (2, 4.1), 46: (2, 3), 47: (2, 4.2), 48: (2, 3.7), 49: (2, 4.9), 50: (2, 3.46),
     51: (2, 3.6), 52: (2, 3.62), 53: (2, 3.51), 54: (2, 3.72), 55: (2, 3.9), 56: (2, 3.75),
@@ -605,7 +834,7 @@ KOLOM_DILEWATI_LARGE_FISH = [
 ]
 
 
-# --- d. Validasi per baris ---
+# --- d. Aturan validasi ---
 def _validasi_yft(row):
     error = []
     b_val = _num(row.get("berat"))
@@ -616,8 +845,8 @@ def _validasi_yft(row):
     ada_indikasi_loin = (pd.notna(lb_val) and lb_val > 0) or (pd.notna(lp_val) and lp_val > 0)
 
     if ada_indikasi_loin:
-        # Jika loin terisi, berat & panjang utuh dihitung otomatis oleh aplikasi
-        # dari loin, sehingga yang dicek cukup data loin.
+        # Kalau loin diisi, berat dan panjang utuh dihitung otomatis oleh aplikasi,
+        # jadi cukup loin yang dicek.
         if pd.isna(lb_val) or pd.isna(lp_val) or lb_val <= 0 or lp_val <= 0:
             error.append("Data loin tidak lengkap (loin1_berat dan loin1_panjang keduanya harus diisi jika salah satu ada nilainya)")
         else:
@@ -644,7 +873,7 @@ def _validasi_yft(row):
 
 
 def _validasi_bet_alb(row, kode, tabel_batas):
-    """Aturan BET dan ALB sama, hanya beda tabel referensi."""
+    """Aturan BET dan ALB sama, hanya beda tabel acuan."""
     error = []
     b_val = _num(row.get("berat"))
     p_val = _num(row.get("panjang"))
@@ -682,7 +911,7 @@ def validasi_large_fish(row, konteks):
     return []
 
 
-# --- e. Konfigurasi sheet ---
+# --- e. Pengaturan sheet ---
 SHEET_LARGE_FISH = {
     "validasi": validasi_large_fish,
     "kolom_dilewati": KOLOM_DILEWATI_LARGE_FISH,
@@ -692,9 +921,15 @@ SHEET_LARGE_FISH = {
 # ============================================================
 # 1.8 SHEET : 8-ETP
 # ============================================================
-# Interaksi dengan spesies ETP: konsistensi jumlah didaratkan & dimanfaatkan.
+# Kolom yang dicek:
+#   interaksi .................................... "ya" atau "tidak"
+#   jml_interaksi ................................ "ya": tidak boleh 0 atau kosong
+#   jml_didaratkan, didaratkan_* ................. "ya": total didaratkan_* sama dengan jml_didaratkan
+#   dibuang, dimakan, dijual, diumpan ............ "ya": totalnya sama dengan jml_didaratkan
+#   kolom rincian dan lokasi_interaksi ........... "tidak": harus 0 atau kosong
+#   kolom lain ................................... wajib diisi, kecuali yang ada di bagian b
 
-# --- a. Pengaturan & referensi ---
+# --- a. Pengaturan dan tabel acuan ---
 KOLOM_RINCIAN_ETP = [
     "jml_interaksi", "jml_didaratkan", "didaratkan_mati", "didaratkan_luka_serius",
     "didaratkan_luka_ringan", "didaratkan_tidak_terluka", "didaratkan_tidak_tahu",
@@ -713,7 +948,7 @@ KOLOM_DIMANFAATKAN_ETP = ["dibuang", "dimakan", "dijual", "diumpan"]
 KOLOM_DILEWATI_ETP = ["k_species"] + KOLOM_RINCIAN_ETP
 
 
-# --- d. Validasi per baris ---
+# --- d. Aturan validasi ---
 def _jumlahkan(row, kolom_list):
     total = 0
     for c in kolom_list:
@@ -757,7 +992,7 @@ def validasi_etp(row, konteks):
     return error
 
 
-# --- e. Konfigurasi sheet ---
+# --- e. Pengaturan sheet ---
 SHEET_ETP = {
     "validasi": validasi_etp,
     "kolom_dilewati": KOLOM_DILEWATI_ETP,
@@ -767,13 +1002,18 @@ SHEET_ETP = {
 # ============================================================
 # 1.9 SHEET : 9-Unloading
 # ============================================================
-# Data pendaratan: tanggal, bulan, WPP, dan kolom wajib.
+# Kolom yang dicek:
+#   tahun ........................................ untuk cek tahun kabisat
+#   bulan ........................................ bilangan bulat 1 - 12
+#   tanggal ...................................... 1 - 31 dan sesuai jumlah hari di bulan itu
+#   wpp .......................................... tidak boleh 0
+#   n_tpi, n_perusahaan, nama_kapal, tempat ...... wajib diisi
 
-# --- a. Pengaturan & referensi ---
-TAHUN_CADANGAN = 2026   # dipakai untuk cek jumlah hari jika kolom tahun tidak valid
+# --- a. Pengaturan dan tabel acuan ---
+TAHUN_CADANGAN = 2026   # dipakai kalau kolom tahun salah
 
 
-# --- b. Kolom boleh kosong : hanya kolom wajib yang dicek ---
+# --- b. Kolom wajib (kolom lain boleh kosong) ---
 KOLOM_WAJIB_UNLOADING = ["n_tpi", "n_perusahaan", "nama_kapal", "tempat", "tahun", "bulan", "tanggal", "wpp"]
 
 
@@ -781,7 +1021,7 @@ def kolom_dilewati_unloading(row, kolom_list):
     return [c for c in kolom_list if c not in KOLOM_WAJIB_UNLOADING]
 
 
-# --- d. Validasi per baris ---
+# --- d. Aturan validasi ---
 def validasi_unloading(row, konteks):
     error = []
     bulan_val = _num(row.get("bulan"))
@@ -801,7 +1041,7 @@ def validasi_unloading(row, konteks):
         if not (1 <= tanggal_val <= 31 and (tanggal_val % 1 == 0)):
             error.append("tanggal harus diisi nilai 1-31")
         elif bulan_is_valid:
-            # Batas 9999: calendar tidak mendukung tahun di atasnya (mencegah crash)
+            # Tahun di atas 9999 tidak bisa dibaca calendar
             thn = int(tahun_val) if (pd.notna(tahun_val) and (tahun_val % 1 == 0) and 0 < tahun_val <= 9999) else TAHUN_CADANGAN
             _, max_hari = calendar.monthrange(thn, int(bulan_val))
             if int(tanggal_val) > max_hari:
@@ -818,7 +1058,7 @@ def validasi_unloading(row, konteks):
 
 
 
-# --- e. Konfigurasi sheet ---
+# --- e. Pengaturan sheet ---
 SHEET_UNLOADING = {
     "validasi": validasi_unloading,
     "kolom_dilewati": kolom_dilewati_unloading,
@@ -826,9 +1066,9 @@ SHEET_UNLOADING = {
 
 
 # ============================================================
-# 1.10 DAFTAR SHEET & JALANKAN VALIDASI SAMPLING
+# 1.10 DAFTAR SHEET DAN PROSES VALIDASI
 # ============================================================
-# Nama sheet alternatif boleh ditambahkan dengan konfigurasi yang sama.
+# Nama sheet lain bisa ditambahkan dengan pengaturan yang sama.
 DAFTAR_SHEET_SAMPLING = {
     "1-Trip Info": SHEET_TRIP_INFO,
     "2-Umpan Info": SHEET_UMPAN,
@@ -845,14 +1085,14 @@ DAFTAR_SHEET_SAMPLING = {
 
 
 def _ambil_kolom_dilewati(konfig, row, kolom_list):
-    """kolom_dilewati boleh berupa daftar tetap atau fungsi (row, kolom_list)."""
+    """Ambil daftar kolom yang boleh kosong."""
     aturan = konfig.get("kolom_dilewati", [])
     return aturan(row, kolom_list) if callable(aturan) else aturan
 
 
 def jalankan_validasi_sampling(all_sheets):
-    """Validasi semua sheet Data Sampling. Mengembalikan (validated_sheets, pesan_error)."""
-    # Persiapan yang dihitung sekali per file (mis. acuan ES & BBM)
+    """Jalankan validasi semua sheet Data Sampling."""
+    # Hitungan awal per file (acuan ES dan BBM)
     konteks = {}
     for konfig in DAFTAR_SHEET_SAMPLING.values():
         siapkan = konfig.get("siapkan")
@@ -868,10 +1108,10 @@ def jalankan_validasi_sampling(all_sheets):
         catatan = []
         for _, row in df.iterrows():
             error = []
-            # 1) Aturan khusus sheet
+            # Aturan khusus sheet
             if validator is not None:
                 error.extend(validator(row, konteks))
-            # 2) Cek kolom kosong dengan pengecualian
+            # Cek kolom kosong
             dilewati = _ambil_kolom_dilewati(konfig, row, kolom_list)
             error.extend(cek_kolom_kosong(row, kolom_list, dilewati))
             catatan.append(susun_catatan(error))
@@ -892,7 +1132,7 @@ def jalankan_validasi_sampling(all_sheets):
 # ============================================================
 SHEET_LOGBOOK = ["Monthly Data", "ETP"]
 
-# Kolom yang boleh kosong per sheet (isi jika ada pengecualian)
+# Kolom yang boleh kosong per sheet
 KOLOM_DILEWATI_LOGBOOK = {
     "Monthly Data": [],
     "ETP": [],
@@ -900,10 +1140,9 @@ KOLOM_DILEWATI_LOGBOOK = {
 
 
 # ============================================================
-# 2.2 VALIDASI PER SHEET (DATA LOGBOOK)
+# 2.2 ATURAN PER SHEET
 # ============================================================
-# Tempat aturan khusus logbook. Saat ini belum ada aturan khusus,
-# jadi kedua sheet hanya dicek kolom kosongnya.
+# Belum ada aturan khusus, sementara hanya cek kolom kosong.
 def validasi_monthly_data(row, konteks):
     error = []
     return error
@@ -921,10 +1160,10 @@ VALIDATOR_LOGBOOK = {
 
 
 # ============================================================
-# 2.3 JALANKAN VALIDASI SELURUH SHEET (DATA LOGBOOK)
+# 2.3 PROSES VALIDASI
 # ============================================================
 def jalankan_validasi_logbook(all_sheets):
-    """Validasi sheet Data Logbook. Mengembalikan (validated_sheets, pesan_error)."""
+    """Jalankan validasi sheet Data Logbook."""
     sheet_tersedia = [s for s in SHEET_LOGBOOK if s in all_sheets]
     if len(sheet_tersedia) == 0:
         return {}, (
@@ -973,24 +1212,21 @@ SISTEM_VALIDASI = {
 
 
 # ============================================================
-# 3.1 PROSES FILE (CACHE)
+# 3.1 BACA FILE DAN CACHE
 # ============================================================
-# Streamlit menjalankan ulang script setiap kali pengguna mengklik sesuatu.
-# Dengan cache, file yang sama hanya dibaca & divalidasi sekali per upload,
-# sehingga pindah sheet atau mengubah filter terasa instan.
+# File yang sama cukup dibaca dan divalidasi sekali, supaya pindah sheet tidak lambat.
 
-# VERSI_VALIDASI ikut menjadi kunci cache. Setiap kali aturan atau format hasil
-# diubah, ganti nilainya agar hasil lama di cache tidak dipakai lagi.
-VERSI_VALIDASI = "2026-12-03 data perlu dicek + warna baris"
+# Ganti VERSI_VALIDASI setiap kali aturan diubah, supaya hasil lama tidak terpakai.
+VERSI_VALIDASI = "2026-12-03 urutan per kolom"
 
 
 @st.cache_data(show_spinner="Membaca dan memvalidasi file...", max_entries=3)
 def proses_file(file_bytes, jenis_data, versi):
-    """Baca Excel lalu jalankan sistem validasi. Mengembalikan (validated_sheets, pesan_error)."""
+    """Baca file Excel lalu jalankan validasi."""
     try:
         all_sheets = pd.read_excel(BytesIO(file_bytes), sheet_name=None)
     except Exception:
-        # Jangan tampilkan detail error teknis ke pengguna
+        # Pesan error teknis tidak ditampilkan ke pengguna
         return {}, (
             "File tidak dapat dibaca. Pastikan file adalah Excel (.xlsx) yang valid dan tidak rusak, "
             "lalu coba upload ulang."
@@ -1002,7 +1238,7 @@ WARNA_PERLU_DICEK = "FDE2E1"   # warna merah muda untuk seluruh baris yang perlu
 
 
 def warnai_baris_perlu_dicek(ws, df):
-    """Warnai seluruh baris yang Catatan Validasi-nya bukan 'Data Valid'."""
+    """Warnai baris yang perlu dicek."""
     if KOLOM_CATATAN not in df.columns:
         return
     from openpyxl.styles import PatternFill
@@ -1015,14 +1251,13 @@ def warnai_baris_perlu_dicek(ws, df):
 
 
 def tulis_excel(sheets):
-    """Tulis dict {nama_sheet: DataFrame} ke file Excel (bytes)."""
+    """Buat file Excel hasil validasi."""
     output = BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         for sheet_name, df in sheets.items():
             df.to_excel(writer, sheet_name=sheet_name, index=False)
             warnai_baris_perlu_dicek(writer.sheets[sheet_name], df)
-        # Cegah formula injection: teks dari file upload yang diawali "=" akan dianggap
-        # rumus oleh openpyxl. Paksa sebagai teks biasa (isi sel tetap sama persis).
+        # Teks yang diawali "=" disimpan sebagai teks biasa, bukan rumus.
         for ws in writer.book.worksheets:
             for baris in ws.iter_rows():
                 for sel in baris:
@@ -1031,9 +1266,9 @@ def tulis_excel(sheets):
     return output.getvalue()
 
 
-# ---------- Pengolahan hasil Data Sampling ----------
+# --- Olah hasil Data Sampling ---
 def pecah_catatan(catatan):
-    """'a; b (data perlu dicek)' -> ['a', 'b'];  'Data Valid' -> []."""
+    """Pecah catatan menjadi daftar masalah."""
     if catatan == "Data Valid":
         return []
     teks = catatan
@@ -1043,7 +1278,7 @@ def pecah_catatan(catatan):
 
 
 def jenis_masalah(pesan):
-    """Kelompokkan pesan error menjadi jenis masalah (tanpa angka/nilai spesifik)."""
+    """Ambil jenis masalah dari catatan (tanpa angka)."""
     p = re.sub(r"\s*\(\s*-?[\d.,]+\s*\)", "", pesan)            # hapus nilai dalam kurung, mis. (12.5)
     p = re.sub(r"\s+untuk trip .*$", "", p)                      # ES/BBM: buang rincian trip & batas
     p = re.sub(r"^tanggal bulan .*", "tanggal melebihi jumlah hari dalam bulan", p)
@@ -1052,7 +1287,7 @@ def jenis_masalah(pesan):
 
 @st.cache_data(show_spinner="Menyiapkan ringkasan hasil...", max_entries=3)
 def analisis_sampling(file_bytes, versi):
-    """Hasil validasi Data Sampling + jenis masalah tiap baris."""
+    """Hasil validasi dan jenis masalah tiap baris."""
     validated_sheets, pesan_error = proses_file(file_bytes, "Data Sampling (Jelikan)", versi)
     if pesan_error:
         return None, pesan_error
@@ -1073,7 +1308,7 @@ def file_download_lengkap(file_bytes, versi):
 
 @st.cache_data(show_spinner="Menyiapkan file data bermasalah...", max_entries=3)
 def file_download_bermasalah(file_bytes, versi):
-    """Hanya baris bermasalah dari semua sheet (sheet tanpa masalah tidak disertakan)."""
+    """File berisi baris yang perlu dicek saja."""
     hasil, _ = analisis_sampling(file_bytes, versi)
     sheets = {}
     for sheet_name, h in hasil.items():
@@ -1085,7 +1320,7 @@ def file_download_bermasalah(file_bytes, versi):
 
 
 def lebar_penuh(fungsi, *args, **kwargs):
-    """Tampilkan elemen selebar halaman, cocok untuk Streamlit versi lama maupun baru."""
+    """Tampilkan selebar halaman (untuk Streamlit versi lama dan baru)."""
     try:
         return fungsi(*args, width="stretch", **kwargs)
     except Exception:
@@ -1093,7 +1328,7 @@ def lebar_penuh(fungsi, *args, **kwargs):
 
 
 # ============================================================
-# 3.2 HEADER & FOOTER
+# 3.2 HEADER DAN FOOTER
 # ============================================================
 def tampilkan_header():
     logo = None
@@ -1176,14 +1411,14 @@ def tampilkan_footer(teks):
 
 
 # ============================================================
-# 3.3 TAMPILAN HASIL DATA SAMPLING
+# 3.3 HASIL DATA SAMPLING
 # ============================================================
 def _persen(bagian, total):
     return (bagian / total * 100) if total > 0 else 0.0
 
 
 def tampilkan_ringkasan_sampling(hasil):
-    """Ringkasan semua sheet sekaligus."""
+    """Ringkasan semua sheet."""
     st.subheader("Ringkasan Semua Sheet")
     baris = []
     for sheet_name, h in hasil.items():
@@ -1221,11 +1456,11 @@ def tampilkan_ringkasan_sampling(hasil):
 
 
 def tampilkan_detail_sheet(hasil, ringkasan):
-    """Detail satu sheet: metrik, rekap jenis masalah, dan tabel data."""
+    """Detail satu sheet."""
     st.subheader("Detail per Sheet")
     jumlah_masalah = dict(zip(ringkasan["Sheet"], ringkasan["Data Bermasalah"]))
     daftar_sheet = list(hasil.keys())
-    # Buka sheet bermasalah pertama secara default
+    # Sheet bermasalah pertama langsung dibuka
     default_idx = next((i for i, s in enumerate(daftar_sheet) if jumlah_masalah.get(s, 0) > 0), 0)
     pilih_sheet = st.selectbox(
         "Pilih Sheet",
@@ -1259,8 +1494,7 @@ def tampilkan_detail_sheet(hasil, ringkasan):
     st.markdown(f"**Jenis masalah di sheet {pilih_sheet}**")
     rekap = jenis.explode().dropna().value_counts().rename_axis("Jenis Masalah").reset_index(name="Jumlah Baris")
     rekap["% Bermasalah"] = (rekap["Jumlah Baris"] / bermasalah * 100).round(1)
-    # Tinggi dan lebar kolom dibuat tetap agar tabel tidak berubah ukuran
-    # (bergetar) setiap kali pindah sheet. Jenis masalah yang banyak cukup di-scroll.
+    # Ukuran tabel dibuat tetap supaya tidak bergetar saat pindah sheet
     lebar_penuh(
         st.dataframe,
         rekap,
@@ -1276,7 +1510,7 @@ def tampilkan_detail_sheet(hasil, ringkasan):
     )
     st.caption("Satu baris bisa punya lebih dari satu jenis masalah, jadi totalnya bisa lebih besar dari jumlah data bermasalah.")
 
-    # --- Saringan tabel ---
+    # --- Filter tabel ---
     f1, f2 = st.columns([3, 1])
     with f1:
         pilih_jenis = st.multiselect(
@@ -1347,7 +1581,7 @@ def tampilkan_hasil_sampling(file_bytes):
 
 
 # ============================================================
-# 3.4 TAMPILAN HASIL DATA LOGBOOK (DI-HOLD, MASIH TAMPILAN LAMA)
+# 3.4 HASIL DATA LOGBOOK (DI-HOLD)
 # ============================================================
 def tampilkan_hasil_logbook(file_bytes):
     validated_sheets, pesan_error = proses_file(file_bytes, "Data Logbook", VERSI_VALIDASI)
@@ -1390,7 +1624,7 @@ def tampilkan_hasil_logbook(file_bytes):
 
 
 # ============================================================
-# 3.5 ALUR UTAMA APLIKASI
+# 3.5 JALANKAN APLIKASI
 # ============================================================
 def main():
     tampilkan_header()

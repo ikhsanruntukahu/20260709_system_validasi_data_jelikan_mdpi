@@ -528,7 +528,7 @@ SHEET_RINGKASAN_LARGE = {
 
 # --- a. Pengaturan & referensi : batas berat berdasarkan panjang ---
 # --- Referensi batas berat berdasarkan panjang: {panjang_cm: (berat_min, berat_max)} ---
-LOIN_BATAS = {
+YFT_Loin_Ref = {
     45: (2, 4.1), 46: (2, 3), 47: (2, 4.2), 48: (2, 3.7), 49: (2, 4.9), 50: (2, 3.46),
     51: (2, 3.6), 52: (2, 3.62), 53: (2, 3.51), 54: (2, 3.72), 55: (2, 3.9), 56: (2, 3.75),
     57: (2, 4.1), 58: (2, 4.32), 59: (2, 4.44), 60: (2.1, 4.6), 61: (2.1, 4.88), 62: (2.1, 5),
@@ -541,7 +541,7 @@ LOIN_BATAS = {
     99: (9.3, 15.1), 100: (10.1, 15.1)
 }
 
-YFT_BP_BATAS = {
+YFT_utuh_Ref = {
     80: (10, 16.28), 81: (10, 16.36), 82: (10, 19.4), 83: (10, 14.29), 84: (10, 16), 85: (10, 19.78),
     86: (10, 17.85), 87: (10, 18.01), 88: (10, 19), 89: (10, 19.85), 90: (10, 21), 91: (10, 18.45),
     92: (10, 19), 93: (10, 19.1), 94: (11, 19.52), 95: (11, 21), 96: (11, 22), 97: (10, 21), 98: (12, 25),
@@ -559,7 +559,7 @@ YFT_BP_BATAS = {
     165: (70, 89), 166: (72, 90), 167: (70, 85), 168: (81, 92), 169: (85, 97), 170: (80, 87)
 }
 
-BET_BP_BATAS = {
+BET_utuh_Ref = {
     74: (10, 11), 75: (10, 12), 76: (10, 11), 77: (10, 11), 78: (10, 12),
     79: (10, 12), 80: (10, 13), 81: (10, 15), 82: (10, 13), 83: (11, 14),
     84: (10, 17), 85: (10, 14), 86: (10, 15), 87: (11, 16), 88: (11, 16),
@@ -582,7 +582,7 @@ BET_BP_BATAS = {
     169: (85, 92), 170: (94, 104), 171: (99, 105), 172: (99, 99), 173: (112, 112)
 }
 
-ALB_BP_BATAS = {
+ALB_utuh_Ref = {
     74: (11, 11), 77: (11, 11), 78: (11, 11), 79: (14, 14), 80: (14, 14),
     81: (14, 15), 82: (10, 11), 84: (11, 12), 85: (12, 16), 86: (15, 15),
     87: (12, 14), 88: (12, 14), 89: (13, 15), 90: (13, 15), 91: (13, 15),
@@ -622,8 +622,8 @@ def _validasi_yft(row):
             error.append("Data loin tidak lengkap (loin1_berat dan loin1_panjang keduanya harus diisi jika salah satu ada nilainya)")
         else:
             lp_int = _bulat(lp_val)
-            if lp_int in LOIN_BATAS:
-                lb_min, lb_max = LOIN_BATAS[lp_int]
+            if lp_int in YFT_Loin_Ref:
+                lb_min, lb_max = YFT_Loin_Ref[lp_int]
                 if not (lb_min <= lb_val <= lb_max):
                     error.append(f"loin1_berat ({lb_val}) tidak sesuai standard loin1_panjang ({lp_val})")
             else:
@@ -634,8 +634,8 @@ def _validasi_yft(row):
             error.append("Harus mengisi (berat & panjang) utuh, atau mengisi data loin (jika ikan berupa loin)")
         else:
             p_int = _bulat(p_val)
-            if p_int in YFT_BP_BATAS:
-                b_min, b_max = YFT_BP_BATAS[p_int]
+            if p_int in YFT_utuh_Ref:
+                b_min, b_max = YFT_utuh_Ref[p_int]
                 if not (b_min <= b_val <= b_max):
                     error.append(f"Berat ikan ({b_val}) tidak sesuai standard panjang ({p_val})")
             else:
@@ -676,9 +676,9 @@ def validasi_large_fish(row, konteks):
     if k_species == "YFT":
         return _validasi_yft(row)
     if k_species == "BET":
-        return _validasi_bet_alb(row, "BET", BET_BP_BATAS)
+        return _validasi_bet_alb(row, "BET", BET_utuh_Ref)
     if k_species == "ALB":
-        return _validasi_bet_alb(row, "ALB", ALB_BP_BATAS)
+        return _validasi_bet_alb(row, "ALB", ALB_utuh_Ref)
     return []
 
 

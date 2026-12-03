@@ -84,10 +84,10 @@ def cek_kolom_kosong(row, kolom_list, kolom_dilewati=()):
 
 
 def susun_catatan(error):
-    """Alasan di depan, '(data tidak valid)' di belakang."""
+    """Alasan di depan, '(data perlu dicek)' di belakang."""
     if len(error) == 0:
         return "Data Valid"
-    return "; ".join(error) + " (data tidak valid)"
+    return "; ".join(error) + " (data perlu dicek)"
 
 
 # ############################################################
@@ -979,8 +979,13 @@ SISTEM_VALIDASI = {
 # Dengan cache, file yang sama hanya dibaca & divalidasi sekali per upload,
 # sehingga pindah sheet atau mengubah filter terasa instan.
 
+# VERSI_VALIDASI ikut menjadi kunci cache. Setiap kali aturan atau format hasil
+# diubah, ganti nilainya agar hasil lama di cache tidak dipakai lagi.
+VERSI_VALIDASI = "2026-12-03 data perlu dicek + warna baris"
+
+
 @st.cache_data(show_spinner="Membaca dan memvalidasi file...", max_entries=3)
-def proses_file(file_bytes, jenis_data):
+def proses_file(file_bytes, jenis_data, versi):
     """Baca Excel lalu jalankan sistem validasi. Mengembalikan (validated_sheets, pesan_error)."""
     try:
         all_sheets = pd.read_excel(BytesIO(file_bytes), sheet_name=None)
@@ -993,12 +998,29 @@ def proses_file(file_bytes, jenis_data):
     return SISTEM_VALIDASI[jenis_data]["jalankan"](all_sheets)
 
 
+WARNA_PERLU_DICEK = "FDE2E1"   # warna merah muda untuk seluruh baris yang perlu dicek
+
+
+def warnai_baris_perlu_dicek(ws, df):
+    """Warnai seluruh baris yang Catatan Validasi-nya bukan 'Data Valid'."""
+    if KOLOM_CATATAN not in df.columns:
+        return
+    from openpyxl.styles import PatternFill
+    warna = PatternFill("solid", start_color=WARNA_PERLU_DICEK, end_color=WARNA_PERLU_DICEK)
+    jumlah_kolom = len(df.columns)
+    for i, catatan in enumerate(df[KOLOM_CATATAN]):
+        if catatan != "Data Valid":
+            for c in range(1, jumlah_kolom + 1):
+                ws.cell(row=i + 2, column=c).fill = warna   # baris 1 = judul kolom
+
+
 def tulis_excel(sheets):
     """Tulis dict {nama_sheet: DataFrame} ke file Excel (bytes)."""
     output = BytesIO()
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         for sheet_name, df in sheets.items():
             df.to_excel(writer, sheet_name=sheet_name, index=False)
+            warnai_baris_perlu_dicek(writer.sheets[sheet_name], df)
         # Cegah formula injection: teks dari file upload yang diawali "=" akan dianggap
         # rumus oleh openpyxl. Paksa sebagai teks biasa (isi sel tetap sama persis).
         for ws in writer.book.worksheets:
@@ -1011,12 +1033,12 @@ def tulis_excel(sheets):
 
 # ---------- Pengolahan hasil Data Sampling ----------
 def pecah_catatan(catatan):
-    """'a; b (data tidak valid)' -> ['a', 'b'];  'Data Valid' -> []."""
+    """'a; b (data perlu dicek)' -> ['a', 'b'];  'Data Valid' -> []."""
     if catatan == "Data Valid":
         return []
     teks = catatan
-    if teks.endswith(" (data tidak valid)"):
-        teks = teks[: -len(" (data tidak valid)")]
+    if teks.endswith(" (data perlu dicek)"):
+        teks = teks[: -len(" (data perlu dicek)")]
     return [p for p in teks.split("; ") if p]
 
 
@@ -1029,9 +1051,9 @@ def jenis_masalah(pesan):
 
 
 @st.cache_data(show_spinner="Menyiapkan ringkasan hasil...", max_entries=3)
-def analisis_sampling(file_bytes):
+def analisis_sampling(file_bytes, versi):
     """Hasil validasi Data Sampling + jenis masalah tiap baris."""
-    validated_sheets, pesan_error = proses_file(file_bytes, "Data Sampling (Jelikan)")
+    validated_sheets, pesan_error = proses_file(file_bytes, "Data Sampling (Jelikan)", versi)
     if pesan_error:
         return None, pesan_error
     hasil = {}
@@ -1044,15 +1066,15 @@ def analisis_sampling(file_bytes):
 
 
 @st.cache_data(show_spinner="Menyiapkan file hasil validasi lengkap...", max_entries=3)
-def file_download_lengkap(file_bytes):
-    validated_sheets, _ = proses_file(file_bytes, "Data Sampling (Jelikan)")
+def file_download_lengkap(file_bytes, versi):
+    validated_sheets, _ = proses_file(file_bytes, "Data Sampling (Jelikan)", versi)
     return tulis_excel(validated_sheets)
 
 
 @st.cache_data(show_spinner="Menyiapkan file data bermasalah...", max_entries=3)
-def file_download_bermasalah(file_bytes):
+def file_download_bermasalah(file_bytes, versi):
     """Hanya baris bermasalah dari semua sheet (sheet tanpa masalah tidak disertakan)."""
-    hasil, _ = analisis_sampling(file_bytes)
+    hasil, _ = analisis_sampling(file_bytes, versi)
     sheets = {}
     for sheet_name, h in hasil.items():
         df = h["df"]
@@ -1089,6 +1111,31 @@ def tampilkan_header():
         padding:15px;
         border-radius:10px;
         box-shadow:2px 2px 8px rgba(0,0,0,.1);
+    }
+
+    /* Indikator "sedang berjalan" di pojok kanan atas:
+       ikon orang bersepeda bawaan Streamlit diganti lingkaran berputar
+       berwarna biru MDPI agar tampil lebih formal. */
+    [data-testid="stStatusWidgetRunningManIcon"],
+    [data-testid="stStatusWidgetNewYearsIcon"]{
+        display:none !important;
+    }
+    [data-testid="stStatusWidgetRunningIcon"]{
+        display:flex;
+        align-items:center;
+        justify-content:center;
+    }
+    [data-testid="stStatusWidgetRunningIcon"]::before{
+        content:"";
+        width:1.1rem;
+        height:1.1rem;
+        border:2px solid #d6dfeb;
+        border-top-color:#0E4C92;
+        border-radius:50%;
+        animation:mdpi-putar .8s linear infinite;
+    }
+    @keyframes mdpi-putar{
+        to{ transform:rotate(360deg); }
     }
     </style>
     """, unsafe_allow_html=True)
@@ -1266,13 +1313,13 @@ def tampilkan_download_sampling(file_bytes):
         lebar_penuh(
             st.download_button,
             "Download Hasil Validasi Lengkap",
-            file_download_lengkap(file_bytes),
+            file_download_lengkap(file_bytes, VERSI_VALIDASI),
             "Hasil_Validasi.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
         st.caption("Semua sheet dan semua baris, dengan kolom Catatan Validasi.")
     with d2:
-        data_masalah = file_download_bermasalah(file_bytes)
+        data_masalah = file_download_bermasalah(file_bytes, VERSI_VALIDASI)
         if data_masalah is None:
             lebar_penuh(st.button, "Tidak ada data bermasalah untuk diunduh", disabled=True)
         else:
@@ -1287,7 +1334,7 @@ def tampilkan_download_sampling(file_bytes):
 
 
 def tampilkan_hasil_sampling(file_bytes):
-    hasil, pesan_error = analisis_sampling(file_bytes)
+    hasil, pesan_error = analisis_sampling(file_bytes, VERSI_VALIDASI)
     if pesan_error:
         st.error(pesan_error)
         st.stop()
@@ -1303,7 +1350,7 @@ def tampilkan_hasil_sampling(file_bytes):
 # 3.4 TAMPILAN HASIL DATA LOGBOOK (DI-HOLD, MASIH TAMPILAN LAMA)
 # ============================================================
 def tampilkan_hasil_logbook(file_bytes):
-    validated_sheets, pesan_error = proses_file(file_bytes, "Data Logbook")
+    validated_sheets, pesan_error = proses_file(file_bytes, "Data Logbook", VERSI_VALIDASI)
     if pesan_error:
         st.error(pesan_error)
         st.stop()

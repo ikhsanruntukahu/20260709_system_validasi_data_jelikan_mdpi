@@ -158,6 +158,11 @@ GRID_IZIN_SITE = {
     "Sulut - Ilomata Kab. Bolaang Mongondow Selatan": ["K33", "M31", "M32"],
     # Bulukumba: baris T dan U dibolehkan dari kolom 26 sampai 31
     "Sulsel - Tanah Jaya Kab. Bulukumba": [f"{h}{a}" for h in "TU" for a in range(26, 32)],
+    # Bone: Q31 dan Q32 dibolehkan untuk semua site di Kabupaten Bone
+    "Sulsel - Lapecce Kab. Bone": ["Q31", "Q32"],
+    "Sulsel - Lonrae Kab. Bone": ["Q31", "Q32"],
+    "Sulsel - Cumpae Kab. Bone": ["Q31", "Q32"],
+    "Sulsel - Tippulue Kab. Bone": ["Q31", "Q32"],
 }
 
 # Kabupaten tiap landing site (site yang ada di daftar fishing ground 2012-2026)
@@ -340,7 +345,8 @@ KOLOM_DILEWATI_TRIP_INFO = [
     "handline_troll", "alat_tangkap_lain", "tipe_template", "tlc",
     "spot trace", "flywire", "pds", "gps", "gps merk",
     "Kapal andon", "asal andon", "Fairtrade name",
-    "Deskripsi Kesesuaian", "Deskripsi Kendala Nelayan"
+    "Deskripsi Kesesuaian", "Deskripsi Kendala Nelayan",
+    "tipe_mata_pancing",
 ]
 
 
@@ -1244,7 +1250,7 @@ SISTEM_VALIDASI = {
 # File yang sama cukup dibaca dan divalidasi sekali, supaya pindah sheet tidak lambat.
 
 # Ganti VERSI_VALIDASI setiap kali aturan diubah, supaya hasil lama tidak terpakai.
-VERSI_VALIDASI = "2026-12-07 rujukan tanpa salah input"
+VERSI_VALIDASI = "2026-12-07 tipe_mata_pancing boleh kosong"
 
 
 @st.cache_data(show_spinner="Membaca dan memvalidasi file...", max_entries=3)

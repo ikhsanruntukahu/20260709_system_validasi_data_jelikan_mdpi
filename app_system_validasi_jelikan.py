@@ -117,7 +117,8 @@ def susun_catatan(error):
 
 # --- a1. Grid lokasi tangkapan (grid1_fishing_groud & grid2_fishing_groud) ---
 # Kode grid = huruf grid1 + angka grid2, contoh P + 37 = P37.
-# Area tangkapan dibuat per kabupaten dari data historis valiadasi_grid.dbf2 (2012-2025).
+# Area tangkapan dibuat per kabupaten dari daftar fishing ground per site tahun 2012-2026.
+# Grid yang merupakan kesalahan input tidak dimasukkan ke area.
 # Grid utama tiap site ditambah semua grid historis yang bersambung dengannya
 # (kiri, kanan, atas, bawah) menjadi area kabupaten. Grid yang terpisah jauh tidak dimasukkan.
 # Grid boleh keluar 1 kotak dari area. Kalau 2 kotak atau lebih, ditandai anomali lokasi.
@@ -127,7 +128,39 @@ GRID_DIAGONAL = False   # True kalau kotak serong juga dihitung bersebelahan
 # False = dilewati, True = diberi catatan "site belum terdaftar di referensi grid".
 GRID_CATAT_SITE_TIDAK_TERDAFTAR = False
 
-# Kabupaten tiap landing site (dari sheet LS, hanya site yang ada data historisnya)
+# Grid yang tetap anomali untuk site tertentu karena ada di seberang daratan
+# (hanya Pulau Seram dan Ilomata - Bolaang Mongondow Selatan).
+_SERAM_UTARA = ["O36", "O37", "O38", "O39"]   # perairan utara Seram
+_SERAM_SELATAN = ["P36", "P37", "P38"]        # perairan selatan Seram dan Ambon
+GRID_ANOMALI_SITE = {
+    # Bolaang Mongondow Selatan: Ilomata di pantai selatan, K32 di sisi utara
+    "Sulut - Ilomata Kab. Bolaang Mongondow Selatan": ["K32"],
+    # Site di pantai utara Seram: perairan selatan Seram anomali
+    "Maluku - Parigi Kab. Malteng": _SERAM_SELATAN,
+    "Maluku - Sesar Kab. Seram Bagian Timur": _SERAM_SELATAN,
+    # Site di pantai selatan Seram, Ambon, dan Banda: perairan utara Seram anomali
+    "Maluku - Asilulu Kab. Maluku Tengah": _SERAM_UTARA,
+    "Maluku - Aira Kab. Malteng": _SERAM_UTARA,
+    "Maluku - Ampera Kab. Malteng": _SERAM_UTARA,
+    "Maluku - Haruo Kab. Malteng": _SERAM_UTARA,
+    "Maluku - Liang Kab.Maluku Tengah": _SERAM_UTARA,
+    "Maluku - Missa Kab. Maluku Tengah": _SERAM_UTARA,
+    "Maluku - Sakanusa Kab. Malteng": _SERAM_UTARA,
+    "Maluku - Supullesy Kab. Malteng": _SERAM_UTARA,
+    "Maluku - Tehoru Kab. Malteng": _SERAM_UTARA,
+    "Maluku - Yaholu Kab. Malteng": _SERAM_UTARA,
+    "Maluku - Yainuelo Kab. Malteng": _SERAM_UTARA,
+    "Maluku -  Banda Neira Kab.Maluku Tengah": _SERAM_UTARA,
+}
+
+# Grid tambahan yang dibolehkan untuk site tertentu (di luar area dan toleransi 1 kotak)
+GRID_IZIN_SITE = {
+    "Sulut - Ilomata Kab. Bolaang Mongondow Selatan": ["K33", "M31", "M32"],
+    # Bulukumba: baris T dan U dibolehkan dari kolom 26 sampai 31
+    "Sulsel - Tanah Jaya Kab. Bulukumba": [f"{h}{a}" for h in "TU" for a in range(26, 32)],
+}
+
+# Kabupaten tiap landing site (site yang ada di daftar fishing ground 2012-2026)
 SITE_Kabupaten = {
     "NTB - Labuhan Lombok Timur": "Lombok Timur",
     "NTB - Sumbawa Besar": "Sumbawa",
@@ -154,6 +187,7 @@ SITE_Kabupaten = {
     "Maluku - Fatmite Kab. Bursel": "Buru Selatan",
     "Maluku - Nalbesi Kab. Bursel": "Buru Selatan",
     "Maluku - Pasir Putih Kab. Bursel": "Buru Selatan",
+    "Maluku - Nanali Kab. Bursel": "Buru Selatan",
     "Maluku - Haruo Kab. Malteng": "Maluku Tengah",
     "Maluku -  Banda Neira Kab.Maluku Tengah": "Maluku Tengah",
     "Maluku - Yainuelo Kab. Malteng": "Maluku Tengah",
@@ -192,15 +226,14 @@ SITE_Kabupaten = {
 
 # Area tangkapan tiap kabupaten
 GRID_Kabupaten_Ref = {
-    # --- Kabupaten dengan data historis ---
-    "Lombok Timur": [  # 4.898 trip, 1 site
+    "Lombok Timur": [  # 1 site
         "S24", "S25", "S26", "S27", "T23", "T24", "T25", "T26", "T27", "T28", "U23", "U24",
         "U25", "U26", "U27", "U29", "V23", "V24", "V25", "V26", "V27", "V28", "V29", "W23",
         "W24", "W25", "W26", "W27", "W28", "W29", "X24", "X25", "X26", "X27", "X28", "X29",
         "Y24", "Y26", "Y27", "Y28", "Y29",
     ],
-    "Sumbawa": ["T25", "T26", "U25", "U26"],  # 117 trip, 1 site
-    "Kupang": [  # 2.092 trip, 1 site
+    "Sumbawa": ["T25", "T26", "U25", "U26"],  # 1 site
+    "Kupang": [  # 1 site
         "S32", "S33", "S34", "S35", "T28", "T29", "T31", "T32", "T33", "T34", "T35", "T36",
         "U24", "U29", "U30", "U31", "U32", "U33", "U34", "U35", "U36", "U37", "V24", "V27",
         "V28", "V29", "V30", "V31", "V32", "V33", "V34", "V35", "V36", "V37", "W24", "W25",
@@ -208,32 +241,33 @@ GRID_Kabupaten_Ref = {
         "W38", "X26", "X27", "X28", "X29", "X30", "X31", "X32", "X33", "X35", "Y28", "Y29",
         "Y30", "Z28", "Z29", "Z30",
     ],
-    "Sikka": ["T29", "T30", "U29", "U30"],  # 838 trip, 3 site
-    "Bone": [  # 1.219 trip, 4 site
+    "Sikka": ["T29", "T30", "U29", "U30"],  # 3 site
+    "Bone": [  # 4 site
         "P28", "Q28", "Q29", "R28", "R29", "S28", "S29", "S30", "S31", "T29", "T30", "T31",
     ],
-    "Buru": ["N34", "O32", "O33", "O34", "O35", "P33", "P34", "Q33"],  # 11.992 trip, 10 site
-    "Maluku Tengah": [  # 12.462 trip, 13 site
-        "O34", "O35", "O36", "O37", "O38", "P34", "P35", "P36", "P37", "P38", "Q36", "Q37",
-        "Q38", "Q39", "R37", "R38",
+    "Buru": ["N34", "O32", "O33", "O34", "O35", "P33", "P34", "Q33"],  # 10 site
+    "Maluku Tengah": [  # 13 site
+        "O34", "O35", "O36", "O37", "P34", "P35", "P36", "P37", "P38", "Q36", "Q37", "Q38",
+        "Q39", "R37", "R38",
     ],
-    "Minahasa Utara": ["J32", "J33", "K32", "K33"],  # 487 trip, 1 site
-    "Buru Selatan": ["O32", "O33", "O34", "P33", "P34", "Q33", "Q34"],  # 2.861 trip, 3 site
-    "Seram Bagian Timur": ["O37", "O38"],  # 176 trip, 1 site
-    "Halmahera Selatan": ["L34", "L35", "M35", "M36", "N35", "N36", "N37"],  # 3.716 trip, 6 site
-    "Manado": ["I31", "I32", "J31", "J32", "J33", "J34", "K32", "K34"],  # 368 trip, 1 site
-    "Kota Ternate": ["K34", "K35", "L34", "L35", "L36", "M35"],  # 2.037 trip, 2 site
-    "Pulau Morotai": ["J35", "J36", "K36", "L36"],  # 2.972 trip, 2 site
-    "Kepulauan Sula": ["N33", "N34", "N35", "O33", "O34"],  # 1.811 trip, 1 site
-    "Bima": ["T26", "U25", "U26", "V25", "V26"],  # 445 trip, 2 site
-    "Kota Gorontalo": ["L30", "L31", "L32", "M30", "M31", "M32", "M33"],  # 522 trip, 1 site
-    "Kepulauan Sangihe": ["I33"],  # 411 trip, 1 site
-    "Halmahera Barat": ["K35"],  # 103 trip, 1 site
-    "Bulukumba": ["Q28", "R28", "R29", "S28", "S29", "T29"],  # 81 trip, 1 site
-    "Lombok Utara": ["T24"],  # 62 trip, 1 site
-    "Alor": ["T31", "T32", "T33"],  # 222 trip, 1 site
-    "Bolaang Mongondow Selatan": ["L32"],  # 7 trip, 1 site
+    "Minahasa Utara": ["J32", "J33", "K32", "K33"],  # 1 site
+    "Buru Selatan": ["O32", "O33", "O34", "P33", "P34", "Q33", "Q34"],  # 4 site
+    "Seram Bagian Timur": ["O37", "O38"],  # 1 site
+    "Halmahera Selatan": ["L34", "L35", "M35", "M36", "N35", "N36", "N37"],  # 6 site
+    "Manado": ["I31", "I32", "J31", "J32", "J33", "J34", "K32", "K34"],  # 1 site
+    "Kota Ternate": ["K34", "K35", "L34", "L35", "L36", "M35"],  # 2 site
+    "Pulau Morotai": ["J35", "J36", "K36", "L36"],  # 2 site
+    "Kepulauan Sula": ["N33", "N34", "N35", "O33", "O34"],  # 1 site
+    "Bima": ["T26", "U25", "U26", "V25", "V26"],  # 2 site
+    "Kota Gorontalo": ["L30", "L31", "L32", "M30", "M31", "M32", "M33"],  # 1 site
+    "Kepulauan Sangihe": ["I33"],  # 1 site
+    "Halmahera Barat": ["K35"],  # 1 site
+    "Bulukumba": ["Q28", "R28", "R29", "S28", "S29", "T28", "T29"],  # 1 site
+    "Lombok Utara": ["T24"],  # 1 site
+    "Alor": ["T31", "T32", "T33", "U32"],  # 1 site
+    "Bolaang Mongondow Selatan": ["L32"],  # 1 site
 }
+
 
 
 def _kunci_site(nama):
@@ -244,44 +278,29 @@ def _kunci_site(nama):
     return re.sub(r"\s+", " ", teks).strip().lower()
 
 
-# Posisi grid dari shapefile GRID_LOKASI_TANGKAPAN_JELIKAN_AR.dbf
-# (kolom Alfabet - Lat dan Angka - Long)
-GRID_SHP_LINTANG = {  # huruf : lintang tengah grid
-    "C": 9.5, "D": 8.5, "E": 7.5, "F": 6.5, "G": 5.5, "H": 4.5, "I": 3.5, "J": 2.5,
-    "K": 1.5, "L": 0.5, "M": -0.5, "N": -1.5, "O": -2.5, "P": -3.5, "Q": -4.5, "R": -5.5,
-    "S": -6.5, "T": -7.5, "U": -8.5, "V": -9.5, "W": -10.5, "X": -11.5, "Y": -12.5, "Z": -13.5,
-}
-GRID_SHP_BUJUR = {  # angka : bujur tengah grid
-    0: 92.5, 1: 93.5, 2: 94.5, 3: 95.5, 4: 96.5, 5: 97.5, 6: 98.5, 7: 99.5, 8: 100.5, 9: 101.5,
-    10: 102.5, 11: 103.5, 12: 104.5, 13: 105.5, 14: 106.5, 15: 107.5, 16: 108.5, 17: 109.5,
-    18: 110.5, 19: 111.5, 20: 112.5, 21: 113.5, 22: 114.5, 23: 115.5, 24: 116.5, 25: 117.5,
-    26: 118.5, 27: 119.5, 28: 120.5, 29: 121.5, 30: 122.5, 31: 123.5, 32: 124.5, 33: 125.5,
-    34: 126.5, 35: 127.5, 36: 128.5, 37: 129.5, 38: 130.5, 39: 131.5, 40: 132.5, 41: 133.5,
-    42: 134.5, 43: 135.5, 44: 136.5, 45: 137.5, 46: 138.5, 47: 139.5, 48: 140.5,
-}
-_HURUF_DARI_LINTANG = {lat: h for h, lat in GRID_SHP_LINTANG.items()}
-_ANGKA_DARI_BUJUR = {lon: a for a, lon in GRID_SHP_BUJUR.items()}
+# Grid yang tersedia: huruf C - Z (atas ke bawah) dan angka 0 - 48 (kiri ke kanan)
+GRID_HURUF = "CDEFGHIJKLMNOPQRSTUVWXYZ"
+GRID_ANGKA = range(0, 49)
 
 
-def grid_ada_di_shapefile(grid):
-    """Cek apakah kode grid ada di shapefile."""
-    return grid[:1] in GRID_SHP_LINTANG and grid[1:].isdigit() and int(grid[1:]) in GRID_SHP_BUJUR
+def grid_referensi(grid):
+    """Cek apakah kode grid tersedia."""
+    return grid[:1] in GRID_HURUF and grid[1:].isdigit() and int(grid[1:]) in GRID_ANGKA
 
 
 def _grid_tetangga(grid, toleransi, diagonal):
     """Daftar grid di sekitar sebuah grid (kiri, kanan, atas, bawah)."""
-    if not grid_ada_di_shapefile(grid):
+    if not grid_referensi(grid):
         return {grid}
-    lat, lon = GRID_SHP_LINTANG[grid[0]], GRID_SHP_BUJUR[int(grid[1:])]
+    baris, kolom = GRID_HURUF.index(grid[0]), int(grid[1:])
     hasil = set()
-    for d_lat in range(-toleransi, toleransi + 1):
-        for d_lon in range(-toleransi, toleransi + 1):
-            if not diagonal and abs(d_lat) + abs(d_lon) > toleransi:
+    for d_baris in range(-toleransi, toleransi + 1):
+        for d_kolom in range(-toleransi, toleransi + 1):
+            if not diagonal and abs(d_baris) + abs(d_kolom) > toleransi:
                 continue
-            huruf = _HURUF_DARI_LINTANG.get(lat + d_lat)
-            angka = _ANGKA_DARI_BUJUR.get(lon + d_lon)
-            if huruf is not None and angka is not None:
-                hasil.add(f"{huruf}{angka}")
+            b, k = baris + d_baris, kolom + d_kolom
+            if 0 <= b < len(GRID_HURUF) and k in GRID_ANGKA:
+                hasil.add(f"{GRID_HURUF[b]}{k}")
     return hasil
 
 
@@ -292,6 +311,8 @@ GRID_DIIZINKAN = {
     if grid   # kabupaten dengan daftar grid kosong dilewati
 }
 KABUPATEN_SITE = {_kunci_site(site): kab for site, kab in SITE_Kabupaten.items()}
+ANOMALI_SITE = {_kunci_site(site): set(grid) for site, grid in GRID_ANOMALI_SITE.items()}
+IZIN_SITE = {_kunci_site(site): set(grid) for site, grid in GRID_IZIN_SITE.items()}
 
 
 # --- a2. Penggunaan BBM dan ES (penggunaan_bbm & penggunaan_es) ---
@@ -459,7 +480,7 @@ def validasi_grid(row):
     g1 = str(g1_raw).strip().upper()
     g2 = _num(g2_raw)
     grid = f"{g1}{int(g2)}" if pd.notna(g2) and g2 % 1 == 0 else f"{g1}{str(g2_raw).strip()}"
-    if not grid_ada_di_shapefile(grid):
+    if not grid_referensi(grid):
         error.append(f"grid {grid} tidak tersedia")
         return error
     site = row.get("n_tpi")
@@ -468,7 +489,9 @@ def validasi_grid(row):
         if GRID_CATAT_SITE_TIDAK_TERDAFTAR:
             error.append(f"site {site} belum terdaftar di referensi grid")
         return error
-    if grid not in GRID_DIIZINKAN[kab]:
+    kunci = _kunci_site(site)
+    boleh = grid in GRID_DIIZINKAN[kab] or grid in IZIN_SITE.get(kunci, ())
+    if not boleh or grid in ANOMALI_SITE.get(kunci, ()):
         error.append(f"grid {grid} di luar area tangkapan Kab. {kab} (anomali lokasi)")
     return error
 
@@ -499,8 +522,12 @@ def validasi_trip_info(row, konteks):
     )
 
     if satuan == "J":
-        if pd.notna(lama_jam) and lama_jam > 23 and not is_pengecualian_valid:
-            error.append("lama_jam sudah terhitung 1 hari")
+        # Satuan J: lama_jam 1 - 24 jam, lama_hari menyesuaikan dan tidak dicek.
+        # lama_jam 0 atau lebih dari 24 jam berarti seharusnya satuan H.
+        if pd.notna(lama_jam) and lama_jam < 1:
+            error.append("lama_jam 0, seharusnya satuan trip H")
+        elif pd.notna(lama_jam) and lama_jam > 24:
+            error.append("lama_jam lebih dari 24 jam, seharusnya satuan trip H")
     elif satuan == "H":
         if pd.notna(lama_jam) and lama_jam != 0:
             error.append("lama_jam harus 0 karena satuan trip H")
@@ -1217,7 +1244,7 @@ SISTEM_VALIDASI = {
 # File yang sama cukup dibaca dan divalidasi sekali, supaya pindah sheet tidak lambat.
 
 # Ganti VERSI_VALIDASI setiap kali aturan diubah, supaya hasil lama tidak terpakai.
-VERSI_VALIDASI = "2026-12-03 urutan per kolom"
+VERSI_VALIDASI = "2026-12-07 rujukan tanpa salah input"
 
 
 @st.cache_data(show_spinner="Membaca dan memvalidasi file...", max_entries=3)

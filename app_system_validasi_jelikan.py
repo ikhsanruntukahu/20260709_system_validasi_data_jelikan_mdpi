@@ -106,11 +106,13 @@ def susun_catatan(error):
 #   enumerator1, enumerator2 ..................... salah satu harus diisi
 #   grid1_fishing_groud, grid2_fishing_groud ..... grid tersedia dan tidak jauh dari area tangkapan
 #   satuan_trip, lama_jam, lama_hari ............. lama trip sesuai satuan J / H
-#   penggunaan_bbm, penggunaan_es ................ batas wajar (sementara dimatikan)
+#   penggunaan_bbm ............................... batas wajar BBM per hari sesuai site
+#   penggunaan_es ................................ boleh 0, tidak melebihi batas atas ES per hari sesuai site
 #   kapasitas_kapal, panjang_kapal, kapasitas_mesin  tidak boleh 0 atau kosong
 #   k_alattangkap ................................ harus HL
 #   rumpon, teknik_pencarian_lokasi_tuna, jumlah rumpon  harus konsisten
-#   jumlah_hari_memancing ........................ tidak melebihi lama_hari
+#   jumlah_hari_memancing ........................ tidak melebihi lama_hari, dan lama_hari
+#                                                  paling banyak 3 hari di atasnya
 #   kedalaman min, kedalaman max ................. diisi, min tidak lebih dari max, 0 - 300
 #   jumlah palka, kapasitas palka ................ boleh 0 tapi tidak boleh kosong
 #   kolom lain ................................... wajib diisi, kecuali yang ada di bagian b
@@ -320,26 +322,79 @@ ANOMALI_SITE = {_kunci_site(site): set(grid) for site, grid in GRID_ANOMALI_SITE
 IZIN_SITE = {_kunci_site(site): set(grid) for site, grid in GRID_IZIN_SITE.items()}
 
 
-# --- a2. Penggunaan BBM dan ES (penggunaan_bbm & penggunaan_es) ---
-# Batas wajar diambil dari data yang diupload (median dan kuartil),
-# dikelompokkan menurut lama trip dan ukuran mesin.
-BATAS_K = 2.5            # makin besar makin longgar
-BATAS_FLOOR = 0.2        # batas bawah paling kecil 20% dari nilai tengah
-MIN_IQR_RASIO = 0.3      # rentang kuartil paling kecil 30% dari nilai tengah
-MIN_SAMPEL_SEGMEN = 30   # jumlah trip minimal agar kelompok dipakai sebagai acuan
-
-# Validasi BBM dan ES: True = dijalankan, False = dilewati
-VALIDASI_ES_BBM_AKTIF = False
-
-# Acuan cadangan per hari (Q1, median, Q3) kalau data yang diupload sedikit
-DEFAULT_REF = {
-    "penggunaan_bbm": (20.0, 25.0, 30.0),
-    "penggunaan_es": (15.0, 18.0, 20.0),
+# --- a2. Batas penggunaan BBM per site (penggunaan_bbm) ---
+# Batas dalam liter per hari, dari data Trip Info 2026 (data_ref_bbm.xlsx, sheet Ref BBM Site).
+# BBM per hari = penggunaan_bbm dibagi lama_hari. Satuan J atau lama_hari 0 dihitung 1 hari.
+# Contoh Tanah Jaya (5, 54): trip 2 hari boleh 10 - 108 liter.
+# Site yang tidak ada di daftar ini hanya dicek BBM terisi angka dan lebih dari 0.
+BBM_BATAS_SITE = {
+    # site: (batas bawah, batas atas) liter per hari
+    "Gorontalo - Tanjung Keramat Kota Gorontalo": (3, 45),
+    "Maluku - Haruo Kab. Malteng": (7, 70),
+    "Maluku - Nanali Kab. Bursel": (5, 48),
+    "Maluku - Pasir Putih Kab. Bursel": (5, 53),
+    "Maluku - Sakanusa Kab. Malteng": (8, 79),
+    "Maluku - Tehoru Kab. Malteng": (6, 70),
+    "Maluku - Wailihang Kab. Buru": (6, 58),
+    "Maluku - Waipure Kab. Buru": (6, 59),
+    "Maluku - Wamlana Kab. Buru": (6, 60),
+    "Maluku - Waprea Kab. Buru": (6, 77),
+    "Maluku - Yaholu Kab. Malteng": (7, 66),
+    "Maluku Utara - Kampung Makasar Timur Kota Ternate": (7, 150),   # trip 1 hari 150 L masih wajar
+    "Maluku utara - Bajo Kab. Kepulauan Sula": (6, 101),
+    "Maluku utara - Sangowo Kab. Pulau Morotai": (6, 100),           # 70 - 100 L masih wajar
+    "Maluku - Tanjung Karang Kab. Buru": (5, 53),
+    "NTB - Kore Kab. Bima": (5, 48),
+    "NTB - Sukadana - Kab. Lombok Utara": (6, 65),
+    "NTT - Kabir Kab. Alor": (6, 58),
+    "Sulsel - Lonrae Kab. Bone": (7, 109),
+    "Sulsel - Tanah Jaya Kab. Bulukumba": (5, 54),
+    "Sulut - Ilomata Kab. Bolaang Mongondow Selatan": (8, 77),
 }
+CATATAN_BBM = "penggunaan BBM dgn lama hari trip tidak sesuai"
+
+# --- a3. Batas penggunaan ES per site (penggunaan_es) ---
+# Batas atas dalam ES per hari, dari data Trip Info 2026 (sudah ditambah 60 sebagai kelonggaran).
+# ES per hari = penggunaan_es dibagi lama_hari. Satuan J atau lama_hari 0 dihitung 1 hari.
+# ES boleh 0 (nelayan tidak membawa es), jadi tidak ada batas bawah.
+# Contoh Kore (155): trip 3 hari paling banyak 465.
+# Site di ES_BATAS_PER_TRIP juga punya batas per trip, karena es dibawa dalam jumlah tetap
+# walaupun trip lebih pendek. ES lolos kalau masih di bawah salah satu batas.
+# Site yang tidak ada di daftar ini hanya dicek ES berisi angka dan tidak minus.
+ES_BATAS_ATAS_SITE = {
+    "Gorontalo - Tanjung Keramat Kota Gorontalo": 194,
+    "Maluku - Haruo Kab. Malteng": 93,
+    "Maluku - Nanali Kab. Bursel": 98,
+    "Maluku - Pasir Putih Kab. Bursel": 98,
+    "Maluku - Sakanusa Kab. Malteng": 98,
+    "Maluku - Tehoru Kab. Malteng": 120,
+    "Maluku - Wailihang Kab. Buru": 90,
+    "Maluku - Waipure Kab. Buru": 95,
+    "Maluku - Wamlana Kab. Buru": 89,
+    "Maluku - Waprea Kab. Buru": 93,
+    "Maluku - Yaholu Kab. Malteng": 93,
+    "Maluku Utara - Kampung Makasar Timur Kota Ternate": 427,
+    "Maluku utara - Bajo Kab. Kepulauan Sula": 103,
+    "Maluku utara - Sangowo Kab. Pulau Morotai": 240,
+    "Maluku - Tanjung Karang Kab. Buru": 110,
+    "NTB - Kore Kab. Bima": 155,
+    "NTB - Sukadana - Kab. Lombok Utara": 89,
+    "NTT - Kabir Kab. Alor": 102,
+    "Sulsel - Lonrae Kab. Bone": 426,
+    "Sulsel - Tanah Jaya Kab. Bulukumba": 368,
+    "Sulut - Ilomata Kab. Bolaang Mongondow Selatan": 108,
+}
+ES_BATAS_PER_TRIP = {
+    # site: batas atas ES satu trip, tidak melihat lama hari
+    "Gorontalo - Tanjung Keramat Kota Gorontalo": 660,
+    "Maluku Utara - Kampung Makasar Timur Kota Ternate": 1160,
+    "Sulsel - Tanah Jaya Kab. Bulukumba": 2435,
+}
+CATATAN_ES = "Cek penggunaan es"
 
 # --- b. Kolom boleh kosong ---
 KOLOM_DILEWATI_TRIP_INFO = [
-    "enumerator1", "enumerator2", "penggunaan_es",
+    "enumerator1", "enumerator2",
     "kapasitas_kapal", "panjang_kapal", "kapasitas_mesin",
     "kedalaman min", "kedalaman max", "jumlah palka", "kapasitas palka",
     "handline_troll", "alat_tangkap_lain", "tipe_template", "tlc",
@@ -350,131 +405,57 @@ KOLOM_DILEWATI_TRIP_INFO = [
 ]
 
 
-# --- c. Hitungan awal : acuan BBM dan ES dari seluruh trip di file ---
-def info_trip(row):
-    """Lama trip (jam), jumlah hari, kelompok lama trip, dan kelompok mesin."""
-    lama_jam = _num(row.get("lama_jam"))
-    lama_hari = _num(row.get("lama_hari"))
-    lj = 0 if pd.isna(lama_jam) else lama_jam
-    lh = 0 if pd.isna(lama_hari) else lama_hari
-    durasi = lj + lh * 24
-    if not math.isfinite(durasi):
-        durasi = 0  # nilai tak terhingga (mis. 'inf') dianggap durasi tidak diketahui
-    hari = max(1, math.ceil(durasi / 24)) if durasi > 0 else 1
-    kelas_durasi = "pendek" if 0 < durasi <= 12 else "normal"
-
-    pk = _num(row.get("kapasitas_mesin"))
-    if pd.isna(pk) or pk <= 0:
-        kelas_mesin = None
-    elif pk <= 9:
-        kelas_mesin = "kecil"
-    elif pk <= 20:
-        kelas_mesin = "sedang"
-    else:
-        kelas_mesin = "besar"
-    return durasi, hari, kelas_durasi, kelas_mesin
-
-
-def buat_baseline(df_trip):
-    """Hitung acuan ES dan BBM dari trip 1 hari per kelompok."""
-    ref = {"penggunaan_bbm": {}, "penggunaan_es": {}}
-    if df_trip is None or len(df_trip) == 0:
-        return ref
-
-    info = pd.DataFrame(
-        [info_trip(r) for _, r in df_trip.iterrows()],
-        columns=["durasi", "hari", "kelas_durasi", "kelas_mesin"],
-        index=df_trip.index,
-    )
-
-    def stat(g):
-        return (g.quantile(0.25), g.median(), g.quantile(0.75), len(g))
-
-    for var in ref.keys():
-        if var not in df_trip.columns:
-            continue
-        nilai = _num(df_trip[var])
-        dasar = info[(info["hari"] == 1) & (nilai > 0)].copy()
-        dasar["nilai"] = nilai[dasar.index]
-        if len(dasar) >= MIN_SAMPEL_SEGMEN:
-            ref[var][("all",)] = stat(dasar["nilai"])
-        for kd, g in dasar.groupby("kelas_durasi"):
-            if len(g) >= MIN_SAMPEL_SEGMEN:
-                ref[var][(kd,)] = stat(g["nilai"])
-        for (kd, km), g in dasar.dropna(subset=["kelas_mesin"]).groupby(["kelas_durasi", "kelas_mesin"]):
-            if len(g) >= MIN_SAMPEL_SEGMEN:
-                ref[var][(kd, km)] = stat(g["nilai"])
-    return ref
-
-
-def batas_wajar(ref, var, kelas_durasi, kelas_mesin, hari):
-    """Batas bawah, batas atas, dan nilai tengah sesuai jumlah hari trip."""
-    stats = ref.get(var, {})
-    for key in [(kelas_durasi, kelas_mesin), (kelas_durasi,), ("all",)]:
-        if key in stats:
-            q1, med, q3, _ = stats[key]
-            break
-    else:
-        q1, med, q3 = DEFAULT_REF[var]
-    iqr = max(q3 - q1, MIN_IQR_RASIO * med)
-    bawah = max(q1 - BATAS_K * iqr, BATAS_FLOOR * med) * hari
-    atas = (q3 + BATAS_K * iqr) * hari
-    return bawah, atas, med * hari
-
-
-def validasi_es_bbm(row, ref):
-    """Cek penggunaan ES dan BBM terhadap lama trip dan mesin."""
-    error = []
-    durasi, hari, kelas_durasi, kelas_mesin = info_trip(row)
-    pk = _num(row.get("kapasitas_mesin"))
-    pk_txt = f"{pk:g} PK" if pd.notna(pk) and pk > 0 else "mesin tidak diketahui"
-    if durasi <= 0:
-        trip_txt = "durasi tidak diketahui"
-    elif durasi > 24:
-        trip_txt = f"{durasi / 24:g} hari"
-    else:
-        trip_txt = f"{durasi:g} jam"
-    saran_hari = " (periksa juga lama trip)" if hari > 1 else ""
-
-    for var in ["penggunaan_bbm", "penggunaan_es"]:
-        raw = row.get(var)
-        if _teks_kosong(raw):
-            continue  # kosong sudah ditangani aturan yang ada
-        val = _num(raw)
-        if pd.isna(val):
-            error.append(f"{var} harus berupa angka")
-            continue
-        if val < 0:
-            error.append(f"{var} tidak boleh negatif")
-            continue
-        if val == 0:
-            if var == "penggunaan_bbm":
-                error.append("penggunaan_bbm tidak boleh 0")
-            else:
-                error.append("penggunaan_es bernilai 0, apakah nelayan tidak membawa ES? Jika Ya beri catatan di deskripsi")
-            continue
-
-        bawah, atas, med = batas_wajar(ref, var, kelas_durasi, kelas_mesin, hari)
-        if val > atas:
-            error.append(
-                f"{var} ({val:g}) terlalu tinggi untuk trip {trip_txt} mesin {pk_txt} "
-                f"(batas wajar {bawah:.1f}-{atas:.1f}, nilai tengah {med:.1f}){saran_hari}"
-            )
-        elif val < bawah:
-            error.append(
-                f"{var} ({val:g}) terlalu rendah untuk trip {trip_txt} mesin {pk_txt} "
-                f"(batas wajar {bawah:.1f}-{atas:.1f}, nilai tengah {med:.1f}){saran_hari}"
-            )
-    return error
-
-
-
-def siapkan_trip_info(all_sheets):
-    """Hitung acuan ES dan BBM sekali per file."""
-    return {"ref_es_bbm": buat_baseline(all_sheets.get("1-Trip Info"))}
-
-
 # --- d. Aturan validasi ---
+# Cek penggunaan BBM
+BATAS_BBM = {_kunci_site(site): batas for site, batas in BBM_BATAS_SITE.items()}
+
+
+def validasi_bbm(row):
+    """Cek penggunaan_bbm terhadap batas per hari site tersebut."""
+    raw = row.get("penggunaan_bbm")
+    if _teks_kosong(raw):
+        return []  # kosong sudah ditangani cek kolom kosong
+    bbm = _num(raw)
+    if pd.isna(bbm) or bbm <= 0:
+        return [CATATAN_BBM]
+    batas = BATAS_BBM.get(_kunci_site(row.get("n_tpi")))
+    if batas is None:
+        return []  # site belum punya batas BBM
+    lama_hari = _num(row.get("lama_hari"))
+    hari = lama_hari if pd.notna(lama_hari) and lama_hari >= 1 else 1
+    bawah, atas = batas
+    if bbm < bawah * hari or bbm > atas * hari:
+        return [CATATAN_BBM]
+    return []
+
+
+# Cek penggunaan ES
+BATAS_ES = {_kunci_site(site): batas for site, batas in ES_BATAS_ATAS_SITE.items()}
+ES_PER_TRIP = {_kunci_site(site): batas for site, batas in ES_BATAS_PER_TRIP.items()}
+
+
+def validasi_es(row):
+    """Cek penggunaan_es: boleh 0, tapi tidak boleh melebihi batas atas per hari site."""
+    raw = row.get("penggunaan_es")
+    if _teks_kosong(raw):
+        return []  # kosong sudah ditangani cek kolom kosong
+    es = _num(raw)
+    if pd.isna(es) or es < 0:
+        return [CATATAN_ES]
+    kunci = _kunci_site(row.get("n_tpi"))
+    atas = BATAS_ES.get(kunci)
+    if atas is None:
+        return []  # site belum punya batas ES
+    lama_hari = _num(row.get("lama_hari"))
+    hari = lama_hari if pd.notna(lama_hari) and lama_hari >= 1 else 1
+    batas = atas * hari
+    if kunci in ES_PER_TRIP:
+        batas = max(batas, ES_PER_TRIP[kunci])  # pakai batas yang lebih besar
+    if es > batas:
+        return [CATATAN_ES]
+    return []
+
+
 # Cek grid lokasi tangkapan
 def validasi_grid(row):
     """Cek grid tersedia dan masih di area tangkapan kabupaten site."""
@@ -519,20 +500,26 @@ def validasi_trip_info(row, konteks):
     lama_hari = _num(row.get("lama_hari"))
     hari_mancing = _num(row.get("jumlah_hari_memancing"))
 
-    # Trip satuan J sampai 24 jam dengan 1 hari memancing dianggap benar
-    is_pengecualian_valid = (
+    # Satuan J, lama_hari 0, lama_jam di bawah 48 jam dihitung 1 hari dan dianggap benar
+    is_j_satu_hari = (
         satuan == "J"
-        and pd.notna(lama_jam) and lama_jam <= 24
+        and pd.notna(lama_jam) and lama_jam < 48
         and pd.notna(lama_hari) and lama_hari == 0
+    )
+
+    # Trip satuan J 1 hari dengan 1 hari memancing dianggap benar
+    is_pengecualian_valid = (
+        is_j_satu_hari
         and pd.notna(hari_mancing) and hari_mancing == 1
     )
 
     if satuan == "J":
         # Satuan J: lama_jam 1 - 24 jam, lama_hari menyesuaikan dan tidak dicek.
-        # lama_jam 0 atau lebih dari 24 jam berarti seharusnya satuan H.
+        # lama_jam 0 atau lebih dari 24 jam berarti seharusnya satuan H,
+        # kecuali lama_hari 0 dan lama_jam di bawah 48 jam (dihitung 1 hari).
         if pd.notna(lama_jam) and lama_jam < 1:
-            error.append("lama_jam 0, seharusnya satuan trip H")
-        elif pd.notna(lama_jam) and lama_jam > 24:
+            error.append("Satuan J tapi lama_jam 0")
+        elif pd.notna(lama_jam) and lama_jam > 24 and not is_j_satu_hari:
             error.append("lama_jam lebih dari 24 jam, seharusnya satuan trip H")
     elif satuan == "H":
         if pd.notna(lama_jam) and lama_jam != 0:
@@ -540,12 +527,11 @@ def validasi_trip_info(row, konteks):
         if pd.isna(lama_hari) or lama_hari == 0:
             error.append("lama_hari tidak boleh 0 atau kosong karena satuan trip H")
 
-    # Kolom: penggunaan_bbm, penggunaan_es
-    if VALIDASI_ES_BBM_AKTIF:
-        es = str(row.get("penggunaan_es", "")).strip()
-        if es == "" or es.lower() == "nan":
-            error.append("Apakah nelayan tidak membawa ES? Jika Ya beri catatan di deskripsi")
-        error.extend(validasi_es_bbm(row, konteks["ref_es_bbm"]))
+    # Kolom: penggunaan_bbm
+    error.extend(validasi_bbm(row))
+
+    # Kolom: penggunaan_es
+    error.extend(validasi_es(row))
 
     # Kolom: kapasitas_kapal, panjang_kapal, kapasitas_mesin
     for col in ["kapasitas_kapal", "panjang_kapal", "kapasitas_mesin"]:
@@ -567,7 +553,7 @@ def validasi_trip_info(row, konteks):
         if "rumpon" not in teknik:
             error.append("kolom rumpon dan teknik pencarian tidak konsisten")
         if pd.isna(jml_rumpon) or jml_rumpon == 0:
-            error.append("jumlah rumpon tidak sesuai (rumpon F tidak boleh kosong/0)")
+            error.append("jumlah rumpon tidak sesuai (rumpon F jumlah rumpon tidak boleh kosong/0)")
     elif rumpon == "N":
         if "rumpon" in teknik:
             error.append("kolom rumpon dan teknik pencarian tidak konsisten")
@@ -577,12 +563,16 @@ def validasi_trip_info(row, konteks):
         if "rumpon" not in teknik or teknik.replace(" ", "") == "rumpon":
             error.append("kolom rumpon dan teknik pencarian tidak konsisten")
         if pd.isna(jml_rumpon) or jml_rumpon == 0:
-            error.append("jumlah rumpon tidak sesuai (rumpon X tidak boleh kosong/0)")
+            error.append("jumlah rumpon tidak sesuai (rumpon X jumlah rumpon tidak boleh kosong/0)")
 
     # Kolom: jumlah_hari_memancing
     if pd.notna(hari_mancing) and pd.notna(lama_hari):
         if hari_mancing > lama_hari and not is_pengecualian_valid:
-            error.append("Jumlah Hari Memancing Lebih Lama dari Jumlah Hari Trip")
+            error.append("Jumlah Hari Memancing lebih lama dari Jumlah Hari Trip")
+        # lama_hari paling banyak 3 hari lebih dari jumlah_hari_memancing
+        # (contoh: 1 hari memancing, lama_hari 1 - 4 lolos)
+        elif lama_hari > hari_mancing + 3:
+            error.append("cek lama hari trip dan hari memancing")
 
     # Kolom: kedalaman min, kedalaman max
     k_min = _num(row.get("kedalaman min"))
@@ -593,7 +583,7 @@ def validasi_trip_info(row, konteks):
         if k_min > k_max:
             error.append("kedalaman min lebih besar dari kedalaman max")
         if not (0 <= k_min <= 300) or not (0 <= k_max <= 300):
-            error.append("nilai kedalaman mencurigakan (di luar 0 - 300)")
+            error.append("nilai kedalaman max lebih dari 300")
 
     # Kolom: jumlah palka, kapasitas palka
     for col in ["jumlah palka", "kapasitas palka"]:
@@ -608,7 +598,6 @@ def validasi_trip_info(row, konteks):
 SHEET_TRIP_INFO = {
     "validasi": validasi_trip_info,
     "kolom_dilewati": KOLOM_DILEWATI_TRIP_INFO,
-    "siapkan": siapkan_trip_info,
 }
 
 
@@ -1125,7 +1114,7 @@ def _ambil_kolom_dilewati(konfig, row, kolom_list):
 
 def jalankan_validasi_sampling(all_sheets):
     """Jalankan validasi semua sheet Data Sampling."""
-    # Hitungan awal per file (acuan ES dan BBM)
+    # Hitungan awal per file (kalau sheet punya "siapkan")
     konteks = {}
     for konfig in DAFTAR_SHEET_SAMPLING.values():
         siapkan = konfig.get("siapkan")
@@ -1250,7 +1239,7 @@ SISTEM_VALIDASI = {
 # File yang sama cukup dibaca dan divalidasi sekali, supaya pindah sheet tidak lambat.
 
 # Ganti VERSI_VALIDASI setiap kali aturan diubah, supaya hasil lama tidak terpakai.
-VERSI_VALIDASI = "2026-12-07 tipe_mata_pancing boleh kosong"
+VERSI_VALIDASI = "2026-12-08 batas BBM Sangowo dan Kampung Makasar"
 
 
 @st.cache_data(show_spinner="Membaca dan memvalidasi file...", max_entries=3)
@@ -1313,7 +1302,6 @@ def pecah_catatan(catatan):
 def jenis_masalah(pesan):
     """Ambil jenis masalah dari catatan (tanpa angka)."""
     p = re.sub(r"\s*\(\s*-?[\d.,]+\s*\)", "", pesan)            # hapus nilai dalam kurung, mis. (12.5)
-    p = re.sub(r"\s+untuk trip .*$", "", p)                      # ES/BBM: buang rincian trip & batas
     p = re.sub(r"^tanggal bulan .*", "tanggal melebihi jumlah hari dalam bulan", p)
     return re.sub(r"\s+", " ", p).strip()
 
